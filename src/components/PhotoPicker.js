@@ -126,7 +126,7 @@ export default function PhotoPicker({
 
 const styles = StyleSheet.create({
   container: { marginTop: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: '#0A0A0A', marginBottom: 8 },
+  label: { fontSize: 14, fontWeight: '600', color: '#202B3C', marginBottom: 8 },
   slotsRow: { flexDirection: 'row', gap: 8 },
   slot: {
     width: 72,

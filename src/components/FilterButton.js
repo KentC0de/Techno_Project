@@ -20,14 +20,27 @@ export default function FilterButton({
   value = {},
   onChange,
   resultCount,
+  resultLabel = 'tasks',
+  defaults = null, // optional: default value per section key (e.g. { activity: 'module', cycle: 1 })
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const buttonRef = useRef(null);
   const [anchorRect, setAnchorRect] = useState(null);
 
-  // Compute active filters count (non-'all' values)
+  const isDefaultValue = (key, val) => {
+    if (defaults && Object.prototype.hasOwnProperty.call(defaults, key)) {
+      return String(val) === String(defaults[key]);
+    }
+    if (key === 'range') return val === 'day' || val === 'all';
+    return val === 'all' || val === 'ALL' || val == null || val === '';
+  };
+
+  // Compute active filters count (values that differ from their default)
   const activeCount = Object.entries(value || {}).filter(([key, val]) => {
     if (key === 'view') return false; // view toggle
+    if (defaults) {
+      return sections.some((s) => s.key === key) && !isDefaultValue(key, val);
+    }
     if (key === 'range') return val !== 'day' && val !== 'all';
     return val !== 'all' && val !== 'ALL' && val != null && val !== '';
   }).length;
@@ -110,14 +123,21 @@ export default function FilterButton({
   const activeChips = [];
   sections.forEach((sec) => {
     const val = value[sec.key];
-    const isDefault = sec.key === 'range' ? (val === 'day' || val === 'all') : (val === 'all' || val === 'ALL' || !val);
+    const isDefault = isDefaultValue(sec.key, val);
     if (!isDefault) {
       const matchedOpt = sec.options?.find((opt) => String(opt.value) === String(val));
       const label = matchedOpt?.label || String(val);
       activeChips.push({
         key: sec.key,
         label: `${sec.label}: ${label}`,
-        defaultValue: sec.key === 'range' ? 'day' : (sec.key === 'system' ? 'ALL' : 'all'),
+        defaultValue:
+          defaults && Object.prototype.hasOwnProperty.call(defaults, sec.key)
+            ? defaults[sec.key]
+            : sec.key === 'range'
+              ? 'day'
+              : sec.key === 'system'
+                ? 'ALL'
+                : 'all',
       });
     }
   });
@@ -193,6 +213,7 @@ export default function FilterButton({
           value={value}
           onChange={onChange}
           resultCount={resultCount}
+          defaults={defaults}
         />
       ) : (
         <FilterSheet
@@ -202,7 +223,8 @@ export default function FilterButton({
           value={value}
           onChange={onChange}
           resultCount={resultCount}
-          resultLabel="tasks"
+          resultLabel={resultLabel}
+          defaults={defaults}
         />
       )}
     </View>

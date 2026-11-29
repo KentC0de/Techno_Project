@@ -22,6 +22,7 @@ export default function FilterSheet({
   onChange,
   resultCount,
   resultLabel = 'results',
+  defaults = null,
 }) {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -34,7 +35,12 @@ export default function FilterSheet({
     if (!onChange) return;
     const cleared = { ...value };
     sections.forEach((sec) => {
-      cleared[sec.key] = DEFAULTS[sec.key] !== undefined ? DEFAULTS[sec.key] : 'all';
+      cleared[sec.key] =
+        defaults && Object.prototype.hasOwnProperty.call(defaults, sec.key)
+          ? defaults[sec.key]
+          : DEFAULTS[sec.key] !== undefined
+            ? DEFAULTS[sec.key]
+            : 'all';
     });
     onChange(cleared);
   };
@@ -98,7 +104,7 @@ const styles = StyleSheet.create({
   },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#D4D4D8', marginBottom: 8 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 8 },
-  title: { fontSize: 18, fontWeight: '700', color: '#0A0A0A' },
+  title: { fontSize: 18, fontWeight: '700', color: '#202B3C' },
   clear: { fontSize: 14, fontWeight: '600', color: colors.primary },
   body: { flexGrow: 0 },
   bodyContent: { paddingBottom: 8 },
@@ -117,7 +123,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   chipSelected: { backgroundColor: '#2563A6', borderColor: '#2563A6' },
-  chipText: { fontSize: 14, color: '#0A0A0A' },
+  chipText: { fontSize: 14, color: '#202B3C' },
   chipTextSelected: { color: '#FFFFFF', fontWeight: '600' },
   dot: { width: 8, height: 8, borderRadius: 4 },
   footerBtn: {

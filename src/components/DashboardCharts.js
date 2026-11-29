@@ -12,7 +12,7 @@ export function DonutChart({ segments, size = 190, thickness = 22, centerValue, 
   let offset = 0;
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${centerValue} ${centerLabel}`}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-label={`${centerValue} ${centerLabel}`}>
         <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#E2E8F0" strokeWidth={thickness} />
           {total > 0 &&
@@ -75,7 +75,7 @@ export function LineChart({ series, labels, height = 260 }) {
 
   return (
     <View style={styles.chartWrap} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      <svg width={w} height={height} viewBox={`0 0 ${w} ${height}`} role="img" aria-label="Group performance chart">
+      <svg width={w} height={height} viewBox={`0 0 ${w} ${height}`} aria-label="Group performance chart">
         {ticks.map((t) => (
           <g key={t}>
             <line x1={padL} x2={w - padR} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,0.14)" strokeDasharray="4 4" />

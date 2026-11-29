@@ -16,7 +16,7 @@ export default function FrequencyBadge({ freq, size = 'medium' }) {
     code: freq ? String(freq).toUpperCase() : '?',
     label: freq || 'Unknown',
     bg: '#F1F5F9',
-    text: '#0A0A0A',
+    text: '#202B3C',
     border: '#CBD5E1',
   };
 

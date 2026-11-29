@@ -33,7 +33,7 @@ export default function AdminLoginScreen({ navigation, route }) {
   // Set browser document title on web
   React.useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      document.title = 'Admin Portal • Solar PM Hub';
+      document.title = 'Sign in • Kirahon Solar Power Plant';
     }
   }, []);
 
@@ -72,7 +72,7 @@ export default function AdminLoginScreen({ navigation, route }) {
 
   const form = (
     <View style={styles.formPanel}>
-      <Text style={styles.portalLabel}>ADMIN PORTAL</Text>
+      <Text style={styles.portalLabel}>ENGINEER WORKSPACE</Text>
       <Text style={styles.welcomeHeading}>Welcome back</Text>
       <Text style={styles.welcomeSub}>Sign in with your administrator account.</Text>
 
@@ -86,7 +86,7 @@ export default function AdminLoginScreen({ navigation, route }) {
       <AuthInput
         variant="underline"
         label="Email"
-        placeholder="admin@solarpm.com"
+        placeholder="Email address"
         value={email}
         hasError={Boolean(error)}
         onChangeText={(t) => { setEmail(t); setError(''); }}
@@ -121,7 +121,7 @@ export default function AdminLoginScreen({ navigation, route }) {
       />
 
       <View style={styles.formFooter}>
-        <Text style={styles.footerNote}>Authorized personnel only</Text>
+        <Text style={styles.footerNote}>Kirahon Solar Power Plant - authorized personnel only</Text>
         <Text style={styles.footerCopy}>© USTP IT Student 2026. All rights reserved.</Text>
       </View>
     </View>
@@ -138,7 +138,7 @@ export default function AdminLoginScreen({ navigation, route }) {
           )}
           {/* Linear gradient overlay (or fallback if image missing) */}
           <LinearGradient
-            colors={['#0A0A0A', '#2563A6']}
+            colors={['#142D4E', '#2563A6']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={[StyleSheet.absoluteFill, { opacity: loginBg ? 0.6 : 1 }]}
@@ -148,14 +148,15 @@ export default function AdminLoginScreen({ navigation, route }) {
           {/* Content */}
           <View style={styles.leftContent}>
             <View style={styles.logoBox}>
-              <Ionicons name="sunny" size={26} color={colors.white} />
+              <Ionicons name="sunny" size={28} color="#142D4E" />
             </View>
-            <Text style={styles.leftBrand}>Solar PM Hub</Text>
+            <Text style={styles.leftBrand}>KIRAHON</Text>
+            <Text style={styles.leftBrandSub}>SOLAR POWER PLANT</Text>
             <Text style={styles.leftHeadline}>
-              Keep every solar asset on schedule.
+              Preventive Maintenance Management System
             </Text>
             <Text style={styles.leftSub}>
-              Plan, assign and track preventive maintenance in one place.
+              Schedules, daily reports, issues and the cleaning site map of the plant in one workspace.
             </Text>
           </View>
         </View>
@@ -184,9 +185,10 @@ export default function AdminLoginScreen({ navigation, route }) {
       {/* Logo */}
       <View style={styles.narrowLogoRow}>
         <View style={styles.logoBox}>
-          <Ionicons name="sunny" size={26} color={colors.white} />
+          <Ionicons name="sunny" size={28} color="#142D4E" />
         </View>
-        <Text style={styles.narrowBrand}>Solar PM Hub</Text>
+        <Text style={styles.narrowBrand}>KIRAHON</Text>
+        <Text style={styles.narrowBrandSub}>SOLAR POWER PLANT</Text>
       </View>
       {form}
     </ScrollView>
@@ -236,22 +238,23 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 12,
-    backgroundColor: colors.primary,
+    backgroundColor: '#F4C542',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
   },
   leftBrand: {
     color: colors.white,
-    fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    marginBottom: 20,
-    opacity: 0.85,
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: 3,
+  },
+  leftBrandSub: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    letterSpacing: 3,
+    marginTop: 2,
+    marginBottom: 28,
   },
   leftHeadline: {
     color: colors.white,
@@ -296,10 +299,16 @@ const styles = StyleSheet.create({
   },
   narrowBrand: {
     marginTop: 10,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
-    color: colors.dark,
-    letterSpacing: 0.3,
+    color: '#142D4E',
+    letterSpacing: 3,
+  },
+  narrowBrandSub: {
+    marginTop: 2,
+    fontSize: 10,
+    color: '#64748B',
+    letterSpacing: 3,
   },
 
   // --- FORM ---

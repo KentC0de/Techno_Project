@@ -66,7 +66,7 @@ export default function DisabledAccountScreen({ onBackToLogin }) {
           <Text style={styles.btnText}>Back to Log in</Text>
         </TouchableOpacity>
 
-        <Text style={styles.footerBrand}>Solar PM Hub</Text>
+        <Text style={styles.footerBrand}>Kirahon</Text>
       </View>
     </View>
   );

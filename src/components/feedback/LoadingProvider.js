@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   message: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#0A0A0A',
+    color: '#202B3C',
     marginTop: 18,
     textAlign: 'center',
     lineHeight: 22,

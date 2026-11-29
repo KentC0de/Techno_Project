@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Header from '../../components/Header';
 import PageContainer from '../../components/PageContainer';
 import { useAuth } from '../../context/AuthContext';
-import { useAction } from '../../hooks/useAction';
+import { useToast } from '../../components/feedback';
+import CleaningConfigModal from '../../components/CleaningConfigModal';
+import FilterButton from '../../components/FilterButton';
 import {
   AREAS,
   ACTIVITIES,
@@ -15,39 +17,17 @@ import {
   fetchCleaningTargets,
   fetchCleaningRecords,
   fetchProfileNames,
-  recordCleaning,
-  undoCleaning,
+  fetchCleaningCycles,
+  fetchApprovedAreaTasks,
+  saveCleaningConfig,
 } from '../../lib/siteMapService';
 import { colors } from '../../theme';
 
-const CELL_W = 64;
-const CELL_H = 44;
-
-function Chip({ label, selected, onPress }) {
-  return (
-    <TouchableOpacity
-      style={[styles.chip, selected && styles.chipSelected]}
-      onPress={onPress}
-      accessibilityLabel={label}
-      activeOpacity={0.8}
-    >
-      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
-
-function ChipRow({ title, options, value, onChange }) {
-  return (
-    <View style={styles.chipGroup}>
-      <Text style={styles.chipGroupTitle}>{title}</Text>
-      <View style={styles.chipWrap}>
-        {options.map((o) => (
-          <Chip key={o.value} label={o.label} selected={o.value === value} onPress={() => onChange(o.value)} />
-        ))}
-      </View>
-    </View>
-  );
-}
+const CELL_W = 52;
+const CELL_H = 26;
+const ROW_LABEL_W = 30;
+const EXCEL_ORDER = ['Area 3', 'Area 2', 'Area 1']; // same left-to-right order as the Excel tracker
+const FILTER_DEFAULTS = { area: 'all', activity: 'module', cycle: 1, round: 1 };
 
 function Panel({ title, subtitle, children }) {
   return (
@@ -78,19 +58,12 @@ function ProgressRow({ label, done, total }) {
   );
 }
 
-function MapCell({ cell, done, selected, onPress }) {
-  if (cell.kind === 'label') {
-    return (
-      <View style={styles.labelCell}>
-        <Text style={styles.labelCellText} numberOfLines={1}>{cell.label}</Text>
-      </View>
-    );
-  }
+function MapCell({ cell, done, selected, dim, onPress }) {
   return (
     <TouchableOpacity
-      style={[styles.cell, done && styles.cellDone, selected && styles.cellSelected]}
+      style={[styles.cell, done && styles.cellDone, selected && styles.cellSelected, dim && styles.cellDim]}
       onPress={onPress}
-      accessibilityLabel={`${cell.label}${done ? ', completed' : ', pending'}`}
+      accessibilityLabel={`${cell.area} ${cell.label}${done ? ', completed' : ', pending'}`}
       activeOpacity={0.8}
     >
       <Text style={[styles.cellText, done && styles.cellTextDone]} numberOfLines={1}>{cell.label}</Text>
@@ -100,17 +73,22 @@ function MapCell({ cell, done, selected, onPress }) {
 
 export default function SiteMapScreen() {
   const { user } = useAuth();
-  const runAction = useAction();
+  const toast = useToast();
   const queryClient = useQueryClient();
 
-  const [area, setArea] = useState(AREAS[0]);
+  const [area, setArea] = useState('all');
   const [activity, setActivity] = useState('module');
   const [cycle, setCycle] = useState(1);
   const [round, setRound] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
+  const [search, setSearch] = useState('');
+  const [configOpen, setConfigOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const cellsQ = useQuery({ queryKey: ['site_map_cells'], queryFn: fetchSiteMapCells, staleTime: 10 * 60 * 1000 });
   const targetsQ = useQuery({ queryKey: ['cleaning_targets'], queryFn: fetchCleaningTargets, staleTime: 10 * 60 * 1000 });
+  const cyclesQ = useQuery({ queryKey: ['cleaning_cycles'], queryFn: fetchCleaningCycles, staleTime: 5 * 60 * 1000, retry: false });
   const recordsQ = useQuery({
     queryKey: ['cleaning_records', activity, cycle],
     queryFn: () => fetchCleaningRecords({ activity, cycle }),
@@ -121,7 +99,26 @@ export default function SiteMapScreen() {
   const target = (targetsQ.data || []).find((t) => t.activity === activity);
   const rounds = target?.rounds_per_cycle || 1;
   const cycles = target?.cycles_per_year || 1;
+  const cycleInfo = (cyclesQ.data || []).find((c) => c.activity === activity && c.cycle_no === cycle);
   const perRound = target?.target_per_round || 0;
+
+  // Window used to look for approved maintenance tasks: the cycle dates when set, otherwise this month
+  const approvedWindow = useMemo(() => {
+    if (cycleInfo?.start_date && cycleInfo?.end_date) return { start: cycleInfo.start_date, end: cycleInfo.end_date };
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const y = now.getFullYear();
+    const m = now.getMonth() + 1;
+    const lastDay = new Date(y, m, 0).getDate();
+    return { start: `${y}-${pad(m)}-01`, end: `${y}-${pad(m)}-${pad(lastDay)}` };
+  }, [cycleInfo?.start_date, cycleInfo?.end_date]);
+  const approvedQ = useQuery({
+    queryKey: ['sitemap_approved_tasks', activity, approvedWindow.start, approvedWindow.end],
+    queryFn: () => fetchApprovedAreaTasks({ activity, ...approvedWindow }),
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const approvedByArea = approvedQ.data || {};
   const activeRound = Math.min(round, rounds);
 
   const cellById = useMemo(() => Object.fromEntries(cells.map((c) => [c.id, c])), [cells]);
@@ -137,18 +134,18 @@ export default function SiteMapScreen() {
     enabled: records.length > 0,
   });
 
-  const rows = useMemo(() => {
-    const byRow = {};
-    cells.filter((c) => c.area === area).forEach((c) => {
-      (byRow[c.row_no] = byRow[c.row_no] || []).push(c);
-    });
-    return Object.keys(byRow)
-      .map(Number)
-      .sort((a, b) => a - b)
-      .map((rowNo) => {
-        const list = byRow[rowNo].sort((a, b) => a.col_no - b.col_no);
+  const blocks = useMemo(() => {
+    const areaList = area === 'all' ? EXCEL_ORDER : [area];
+    return areaList.map((a) => {
+      const byRow = {};
+      cells.filter((c) => c.area === a).forEach((c) => {
+        (byRow[c.row_no] = byRow[c.row_no] || []).push(c);
+      });
+      const minCol = Math.min(...cells.filter((c) => c.area === a).map((c) => c.col_no), 99);
+      const rows = Object.keys(byRow).map(Number).sort((x, y) => x - y).map((rowNo) => {
+        const list = byRow[rowNo].sort((x, y) => x.col_no - y.col_no);
         const out = [];
-        let col = list[0].col_no;
+        let col = minCol;
         list.forEach((c) => {
           while (col < c.col_no) { out.push({ gap: true, key: `${rowNo}-gap-${col}` }); col += 1; }
           out.push(c);
@@ -156,7 +153,10 @@ export default function SiteMapScreen() {
         });
         return { rowNo, items: out };
       });
+      return { area: a, rows };
+    });
   }, [cells, area]);
+  const hasCells = blocks.some((b) => b.rows.length > 0);
 
   const perArea = AREAS.map((a) => ({
     area: a,
@@ -166,27 +166,75 @@ export default function SiteMapScreen() {
   const selected = selectedId ? cellById[selectedId] : null;
   const selectedRecord = selected ? recordByCell[selected.id] : null;
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['cleaning_records'] });
+  const filterValue = useMemo(
+    () => ({ area, activity, cycle, round: activeRound }),
+    [area, activity, cycle, activeRound]
+  );
 
-  const handleRecord = () => {
-    if (!selected) return;
-    runAction({
-      loading: 'Saving...',
-      action: () => recordCleaning({ cellId: selected.id, activity, cycle, round: activeRound, userId: user.id }),
-      success: 'Recorded',
-      onSuccess: refresh,
-    });
+  const filterSections = useMemo(() => {
+    const sections = [
+      {
+        key: 'area',
+        label: 'Area',
+        type: 'single',
+        options: [{ value: 'all', label: 'All Areas' }, ...AREAS.map((a) => ({ value: a, label: a }))],
+      },
+      {
+        key: 'activity',
+        label: 'Cleaning activity',
+        type: 'single',
+        options: ACTIVITIES.map((a) => ({ value: a.value, label: a.label })),
+      },
+      {
+        key: 'cycle',
+        label: 'Cleaning cycle',
+        type: 'single',
+        options: Array.from({ length: cycles }, (_, i) => ({ value: i + 1, label: `Cycle ${i + 1}` })),
+      },
+    ];
+    if (rounds > 1) {
+      sections.push({
+        key: 'round',
+        label: 'Round',
+        type: 'single',
+        options: Array.from({ length: rounds }, (_, i) => ({ value: i + 1, label: `Round ${i + 1}` })),
+      });
+    }
+    return sections;
+  }, [cycles, rounds]);
+
+  const handleFiltersChange = (next) => {
+    const activityChanged = next.activity !== activity;
+    setArea(next.area);
+    setActivity(next.activity);
+    setCycle(activityChanged ? 1 : Number(next.cycle) || 1);
+    setRound(activityChanged ? 1 : Number(next.round) || 1);
+    setSelectedId(null);
   };
 
-  const handleUndo = () => {
-    if (!selectedRecord) return;
-    runAction({
-      confirm: { title: 'Undo this record?', message: 'The location will be pending again.', confirmText: 'Undo', tone: 'danger' },
-      loading: 'Saving...',
-      action: () => undoCleaning(selectedRecord.id),
-      success: 'Record removed',
-      onSuccess: refresh,
-    });
+  const query = search.trim().toLowerCase();
+  const matchCount = useMemo(() => {
+    const inArea = cells.filter((c) => area === 'all' || c.area === area);
+    return query ? inArea.filter((c) => String(c.label).toLowerCase().includes(query)).length : inArea.length;
+  }, [cells, area, query]);
+
+  const handleSaveConfig = async ({ activity: act, target: t, cycles: cyc }) => {
+    setSaving(true);
+    setSaveError('');
+    try {
+      await saveCleaningConfig({ activity: act, target: t, cycles: cyc, userId: user?.id });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['cleaning_targets'] }),
+        queryClient.invalidateQueries({ queryKey: ['cleaning_cycles'] }),
+        queryClient.invalidateQueries({ queryKey: ['cleaning_records'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard_cleaning'] }),
+      ]);
+      toast.success('Cleaning settings saved');
+    } catch (err) {
+      setSaveError(err?.message || 'Could not save the settings.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const setupNeeded = isSiteMapSetupError(cellsQ.error) || isSiteMapSetupError(targetsQ.error);
@@ -201,40 +249,83 @@ export default function SiteMapScreen() {
           </Panel>
         ) : (
           <>
-            <View style={styles.filters}>
-              <ChipRow title="Area" options={AREAS.map((a) => ({ value: a, label: a }))} value={area} onChange={(v) => { setArea(v); setSelectedId(null); }} />
-              <ChipRow title="Activity" options={ACTIVITIES.map((a) => ({ value: a.value, label: a.short }))} value={activity} onChange={(v) => { setActivity(v); setCycle(1); setRound(1); setSelectedId(null); }} />
-              <ChipRow title="Cycle" options={Array.from({ length: cycles }, (_, i) => ({ value: i + 1, label: `Cycle ${i + 1}` }))} value={cycle} onChange={(v) => { setCycle(v); setSelectedId(null); }} />
-              {rounds > 1 ? (
-                <ChipRow title="Round" options={Array.from({ length: rounds }, (_, i) => ({ value: i + 1, label: `Round ${i + 1}` }))} value={activeRound} onChange={setRound} />
-              ) : null}
+            <View style={styles.toolbarCard}>
+              <View style={styles.searchBox}>
+                <Ionicons name="search-outline" size={16} color={colors.textMuted} />
+                <TextInput
+                  style={styles.searchInput}
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search panel, e.g. A1-012"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="characters"
+                />
+                {search ? (
+                  <TouchableOpacity onPress={() => setSearch('')} accessibilityLabel="Clear search">
+                    <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+
+              <FilterButton
+                sections={filterSections}
+                value={filterValue}
+                defaults={FILTER_DEFAULTS}
+                onChange={handleFiltersChange}
+                resultCount={matchCount}
+                resultLabel="panels"
+              />
+
+              <TouchableOpacity
+                style={styles.configBtn}
+                onPress={() => { setSaveError(''); setConfigOpen(true); }}
+                accessibilityLabel="Cleaning cycle settings"
+              >
+                <Ionicons name="settings-outline" size={18} color={colors.primary} />
+                <Text style={styles.configBtnText}>Cycle settings</Text>
+              </TouchableOpacity>
             </View>
 
             <View style={styles.columns}>
               <View style={styles.mainCol}>
-                <Panel title={`${area} · ${activityLabel(activity)}`} subtitle={`Cycle ${cycle}${rounds > 1 ? ` · Round ${activeRound}` : ''} · tracked independently`}>
+                <Panel title={`${area === 'all' ? 'All Areas' : area} · ${activityLabel(activity)}`} subtitle={`Cycle ${cycle}${cycleInfo?.name ? ` (${cycleInfo.name})` : ''}${rounds > 1 ? ` · Round ${activeRound}` : ''}`}>
                   {cellsQ.isLoading || recordsQ.isLoading ? (
                     <ActivityIndicator style={styles.loader} color={colors.primary} />
-                  ) : rows.length === 0 ? (
+                  ) : !hasCells ? (
                     <View style={styles.empty}>
                       <Ionicons name="map-outline" size={32} color={colors.textMuted} />
-                      <Text style={styles.emptyTitle}>No layout for {area} yet</Text>
-                      <Text style={styles.note}>Import the cells from the Excel tracker into site_map_cells.</Text>
+                      <Text style={styles.emptyTitle}>No layout loaded yet</Text>
+                      <Text style={styles.note}>Run docs/site_map_seed.sql in Supabase.</Text>
                     </View>
                   ) : (
                     <ScrollView horizontal showsHorizontalScrollIndicator>
                       <ScrollView nestedScrollEnabled style={styles.gridScroll}>
-                        {rows.map((row) => (
-                          <View key={row.rowNo} style={styles.gridRow}>
-                            {row.items.map((c) =>
-                              c.gap ? (
-                                <View key={c.key} style={styles.gap} />
-                              ) : (
-                                <MapCell key={c.id} cell={c} done={Boolean(recordByCell[c.id])} selected={c.id === selectedId} onPress={() => setSelectedId(c.id)} />
-                              )
-                            )}
-                          </View>
-                        ))}
+                        <View style={styles.blocksRow}>
+                          {blocks.map((blk) => (
+                            <View key={blk.area} style={styles.block}>
+                              <View style={styles.blockTitleRow}>
+                                <Text style={styles.blockTitle}>{blk.area.toUpperCase()}</Text>
+                                {approvedByArea[blk.area] ? (
+                                  <View style={styles.approvedPill}>
+                                    <Text style={styles.approvedPillText}>Task approved</Text>
+                                  </View>
+                                ) : null}
+                              </View>
+                              {blk.rows.map((row) => (
+                                <View key={row.rowNo} style={styles.gridRow}>
+                                  <Text style={styles.rowNo}>{row.rowNo}</Text>
+                                  {row.items.map((c) =>
+                                    c.gap ? (
+                                      <View key={c.key} style={styles.gap} />
+                                    ) : (
+                                      <MapCell key={c.id} cell={c} done={Boolean(recordByCell[c.id]) || Boolean(approvedByArea[c.area])} selected={c.id === selectedId} dim={Boolean(query) && !String(c.label).toLowerCase().includes(query)} onPress={() => setSelectedId(c.id)} />
+                                    )
+                                  )}
+                                </View>
+                              ))}
+                            </View>
+                          ))}
+                        </View>
                       </ScrollView>
                     </ScrollView>
                   )}
@@ -249,6 +340,9 @@ export default function SiteMapScreen() {
                 <Panel title="Progress" subtitle={target?.confirmed ? 'Quota confirmed' : 'Preliminary quota'}>
                   <View style={styles.panelBody}>
                     <ProgressRow label={`${activityLabel(activity)} · Round ${activeRound}`} done={totalDone} total={perRound} />
+                    {cycleInfo?.start_date || cycleInfo?.end_date ? (
+                      <Text style={styles.areaLine}>Schedule: {cycleInfo.start_date || '?'} to {cycleInfo.end_date || '?'}</Text>
+                    ) : null}
                     {perArea.map((a) => (
                       <Text key={a.area} style={styles.areaLine}>{a.area}: {a.done} completed</Text>
                     ))}
@@ -257,29 +351,33 @@ export default function SiteMapScreen() {
                 <Panel title={selected ? selected.label : 'Location'}>
                   <View style={styles.panelBody}>
                     {!selected ? (
-                      <Text style={styles.note}>Select a location.</Text>
+                      <Text style={styles.note}>Select a panel to see its record.</Text>
                     ) : (
                       <>
-                        <Text style={styles.detailLine}>{selected.area} · {activityLabel(activity)}</Text>
+                        <Text style={styles.detailLine}>{selected.area} · Row {selected.row_no}{selected.inverter_no ? ` · Inverter ${selected.inverter_no}` : ''}</Text>
+                        <Text style={styles.detailLine}>{activityLabel(activity)}</Text>
+                        {!selectedRecord && approvedByArea[selected.area] ? (
+                          <>
+                            <Text style={styles.statusDone}>Completed (task approved)</Text>
+                            <Text style={styles.detailLine}>
+                              {approvedByArea[selected.area].count} approved task{approvedByArea[selected.area].count === 1 ? '' : 's'} for {selected.area}, latest {approvedByArea[selected.area].last}
+                            </Text>
+                          </>
+                        ) : null}
                         {selectedRecord ? (
-                          <Text style={styles.detailLine}>
-                            Done by {namesQ.data?.[selectedRecord.recorded_by] || 'Worker'} · {new Date(selectedRecord.recorded_at).toLocaleString()}
-                          </Text>
-                        ) : (
-                          <Text style={styles.detailLine}>Pending</Text>
+                          <>
+                            <Text style={styles.statusDone}>Completed</Text>
+                            <Text style={styles.detailLine}>
+                              Recorded by {namesQ.data?.[selectedRecord.recorded_by] || 'Worker'} · {new Date(selectedRecord.recorded_at).toLocaleString()}
+                            </Text>
+                            {selectedRecord.remarks ? <Text style={styles.detailLine}>Remarks: {selectedRecord.remarks}</Text> : null}
+                          </>
+                        ) : approvedByArea[selected.area] ? null : (
+                          <Text style={styles.statusPending}>Pending</Text>
                         )}
                         {activity === 'pathway' ? (
-                          <Text style={styles.hint}>Table is a reference only. It is not marked cleaned.</Text>
+                          <Text style={styles.hint}>Panel is a reference only. It is not marked cleaned.</Text>
                         ) : null}
-                        <TouchableOpacity
-                          style={[styles.actionBtn, selectedRecord && styles.actionBtnDanger]}
-                          onPress={selectedRecord ? handleUndo : handleRecord}
-                          accessibilityLabel={selectedRecord ? 'Undo record' : 'Mark completed'}
-                        >
-                          <Text style={[styles.actionBtnText, selectedRecord && styles.actionBtnTextDanger]}>
-                            {selectedRecord ? 'Undo' : 'Mark completed'}
-                          </Text>
-                        </TouchableOpacity>
                       </>
                     )}
                   </View>
@@ -289,20 +387,29 @@ export default function SiteMapScreen() {
           </>
         )}
       </PageContainer>
+      <CleaningConfigModal
+        visible={configOpen}
+        onClose={() => setConfigOpen(false)}
+        targets={targetsQ.data || []}
+        cycles={cyclesQ.data || []}
+        onSave={handleSaveConfig}
+        saving={saving}
+        error={saveError}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F5F7FA' },
-  filters: { marginBottom: 16 },
-  chipGroup: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 },
-  chipGroupTitle: { width: 72, fontSize: 13, fontWeight: '600', color: colors.textSecondary },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', flex: 1 },
-  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, justifyContent: 'center', marginRight: 8, marginBottom: 6 },
-  chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontSize: 13, color: colors.textSecondary, fontWeight: '500' },
-  chipTextSelected: { color: colors.white },
+  toolbarCard: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: 14, backgroundColor: colors.white, borderRadius: 12, borderWidth: 1, borderColor: colors.border, marginBottom: 16, zIndex: 20 },
+  searchBox: { flex: 1, minWidth: 220, height: 40, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 12, gap: 8 },
+  searchInput: { flex: 1, fontSize: 13, color: colors.dark },
+  cellDim: { opacity: 0.25 },
+  configBtn: { flexDirection: 'row', alignItems: 'center', minHeight: 38, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: colors.primary },
+  configBtnText: { fontSize: 13, fontWeight: '600', color: colors.primary, marginLeft: 6 },
+  statusDone: { fontSize: 14, fontWeight: '700', color: '#166534', marginBottom: 6 },
+  statusPending: { fontSize: 14, fontWeight: '700', color: colors.textMuted },
   columns: { flexDirection: 'row', flexWrap: 'wrap' },
   mainCol: { flexGrow: 2, flexBasis: 560, minWidth: 320, marginRight: 16, marginBottom: 16 },
   sideCol: { flexGrow: 1, flexBasis: 300, minWidth: 280 },
@@ -316,13 +423,20 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 15, fontWeight: '600', color: colors.dark, marginTop: 8 },
   note: { fontSize: 14, color: colors.textSecondary, padding: 4 },
   hint: { fontSize: 13, color: '#92400E', backgroundColor: colors.warningLight, borderRadius: 8, padding: 10, marginTop: 8 },
-  gridScroll: { maxHeight: 520, padding: 12 },
-  gridRow: { flexDirection: 'row', marginBottom: 4 },
-  gap: { width: CELL_W + 4, height: CELL_H },
-  cell: { width: CELL_W, height: CELL_H, marginRight: 4, borderRadius: 6, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  gridScroll: { maxHeight: 640, padding: 12 },
+  blocksRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  block: { marginRight: 28 },
+  blockTitleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8, marginLeft: ROW_LABEL_W },
+  blockTitle: { fontSize: 12, fontWeight: '700', color: colors.dark, letterSpacing: 0.8 },
+  approvedPill: { marginLeft: 10, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, backgroundColor: '#BBF7D0', borderWidth: 1, borderColor: '#4ADE80' },
+  approvedPillText: { fontSize: 10, fontWeight: '700', color: '#14532D' },
+  rowNo: { width: ROW_LABEL_W, fontSize: 11, color: colors.textMuted, textAlign: 'right', paddingRight: 6 },
+  gridRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 2 },
+  gap: { width: CELL_W + 2, height: CELL_H },
+  cell: { width: CELL_W, height: CELL_H, marginRight: 2, borderRadius: 4, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   cellDone: { backgroundColor: '#BBF7D0', borderColor: '#4ADE80' },
   cellSelected: { borderColor: colors.dark, borderWidth: 2 },
-  cellText: { fontSize: 12, color: colors.textSecondary, fontWeight: '500' },
+  cellText: { fontSize: 10, color: colors.textSecondary, fontWeight: '500' },
   cellTextDone: { color: '#14532D', fontWeight: '700' },
   labelCell: { width: CELL_W, height: CELL_H, marginRight: 4, justifyContent: 'center', alignItems: 'center' },
   labelCellText: { fontSize: 11, fontWeight: '700', color: colors.textMuted },
@@ -339,8 +453,4 @@ const styles = StyleSheet.create({
   progressFill: { height: 8, borderRadius: 4, backgroundColor: '#16A34A' },
   areaLine: { fontSize: 13, color: colors.textSecondary, marginTop: 4 },
   detailLine: { fontSize: 14, color: colors.textSecondary, marginBottom: 6 },
-  actionBtn: { minHeight: 44, borderRadius: 8, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  actionBtnDanger: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.danger },
-  actionBtnText: { fontSize: 14, fontWeight: '600', color: colors.white },
-  actionBtnTextDanger: { color: colors.danger },
 });

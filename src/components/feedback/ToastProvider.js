@@ -116,7 +116,7 @@ export function ToastProvider({ children }) {
                 ? '#DC2626'
                 : isWarning
                 ? '#F59E0B'
-                : '#0A0A0A';
+                : '#202B3C';
 
               const iconName = isSuccess
                 ? 'checkmark-circle'
@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
   toastTitle: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#0A0A0A',
+    color: '#202B3C',
     marginBottom: 2,
   },
   toastMessage: {

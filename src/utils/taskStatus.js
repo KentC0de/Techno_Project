@@ -141,3 +141,15 @@ export function computeTaskCounts(tasks = []) {
     rate,
   };
 }
+
+// Once the group's daily report for a date is submitted (or approved), any task of that
+// day that is still saved as a draft has to read as "submitted" (or "done"), never "pending".
+export function applyReportStatus(tasks = [], reportStatusByDate = {}) {
+  return tasks.map((t) => {
+    const log = t.log;
+    if (!log || log.status !== 'draft') return t;
+    const rs = reportStatusByDate[t.due_date];
+    if (rs !== 'submitted' && rs !== 'reviewed') return t;
+    return { ...t, log: { ...log, status: rs === 'reviewed' ? 'done' : 'submitted' } };
+  });
+}

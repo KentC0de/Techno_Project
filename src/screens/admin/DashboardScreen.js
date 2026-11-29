@@ -74,9 +74,9 @@ function KpiCard({ title, value, icon, tint, tintBg, note, onPress }) {
   );
 }
 
-function Panel({ title, subtitle, actionLabel, onAction, children }) {
+function Panel({ title, subtitle, actionLabel, onAction, style, children }) {
   return (
-    <View style={styles.panel}>
+    <View style={[styles.panel, style]}>
       <View style={styles.panelHeader}>
         <View style={styles.flex}>
           <Text style={styles.panelTitle}>{title}</Text>
@@ -113,7 +113,7 @@ export default function DashboardScreen({ navigation }) {
   const { count: pendingReports } = useSubmittedReportsCount();
 
   const rulesQ = useQuery({ queryKey: ['schedule_rules', 'all'], queryFn: () => fetchScheduleRules(null), staleTime: 60 * 1000 });
-  const rangeStart = useMemo(() => formatDate(addDays(parseDate(today), -13)), [today]);
+  const rangeStart = useMemo(() => formatDate(addDays(parseDate(today), -6)), [today]);
   const logsQ = useQuery({ queryKey: ['task_logs', rangeStart, today], queryFn: () => fetchTaskLogs(rangeStart, today), staleTime: 30 * 1000 });
   const { groups = [] } = useWorkerGroups();
   const [period, setPeriod] = useState('week');
@@ -144,9 +144,9 @@ export default function DashboardScreen({ navigation }) {
   }, [periodCounts]);
 
   const groupChart = useMemo(() => {
-    const days = Array.from({ length: 14 }, (_, i) => formatDate(addDays(parseDate(rangeStart), i)));
+    const days = Array.from({ length: 7 }, (_, i) => formatDate(addDays(parseDate(rangeStart), i)));
     const tasks = buildDueTasks(rulesQ.data || [], logsQ.data || [], rangeStart, today);
-    const palette = ['#38BDF8', '#F4C542', '#34D399', '#F472B6', '#A78BFA', '#FB923C'];
+    const palette = ['#2563A6', '#F4C542', '#34D399', '#F472B6', '#A78BFA', '#FB923C'];
     const series = groups.filter((g) => g.is_active !== false).map((g, idx) => {
       const mine = tasks.filter((t) => t.rule?.worker_group_id === g.id);
       const values = days.map((d) => {
@@ -176,96 +176,102 @@ export default function DashboardScreen({ navigation }) {
               <KpiCard title="Tasks Today" value={counts.total} icon="calendar-number-outline" tint="#1D4ED8" tintBg="#EFF6FF" note="Scheduled for today" onPress={() => go('AdminCalendar')} />
               <KpiCard title="Approved Tasks" value={counts.done} icon="shield-checkmark-outline" tint="#047857" tintBg="#ECFDF5" note={`${counts.rate}% of today's tasks`} onPress={() => go('AdminCalendar')} />
               <KpiCard title="Pending Tasks" value={counts.pending + counts.returned} icon="hourglass-outline" tint="#B45309" tintBg="#FFFBEB" note="Awaiting completion" onPress={() => go('AdminCalendar')} />
-              <KpiCard title="Pending Reports" value={pendingReports} icon="clipboard-outline" tint="#1D4ED8" tintBg="#EFF6FF" note="Ready for your review" onPress={() => go('AdminCalendar', { view: 'reports' })} />
+              <KpiCard title="Pending Reports" value={pendingReports} icon="clipboard-outline" tint="#1D4ED8" tintBg="#EFF6FF" note="Ready for your review" onPress={() => go('DailyReports', { status: 'submitted' })} />
               <KpiCard title="Reported Issues" value={counts.issue} icon="warning-outline" tint="#B91C1C" tintBg="#FEF2F2" note="Need attention" onPress={() => go('AdminCalendar')} />
             </View>
 
-            <Panel title="Today's Group Reports" subtitle="Review and approve daily submissions." actionLabel="View all" onAction={() => go('AdminCalendar', { view: 'reports' })}>
-              {reports.length === 0 ? (
-                <View style={styles.emptyBox}>
-                  <Ionicons name="document-outline" size={28} color={colors.textMuted} />
-                  <Text style={styles.emptyText}>No reports submitted yet today.</Text>
-                </View>
-              ) : (
-                <>
-                  <View style={styles.tableHead}>
-                    <Text style={[styles.th, styles.flex]}>GROUP / SUBMITTED BY</Text>
-                    <Text style={[styles.th, styles.colProgress]}>PROGRESS</Text>
-                    <Text style={[styles.th, styles.colStatus]}>STATUS</Text>
-                    <Text style={[styles.th, styles.colAction]} />
+            <View style={styles.progressRow}>
+              <View style={styles.progressSquare}>
+                <Panel style={styles.fillPanel} title="Overall Maintenance Progress" subtitle={period === 'today' ? 'Today' : 'This week'}>
+                  <View style={styles.periodRow}>
+                    {[['week', 'This week'], ['today', 'Today']].map(([k, l]) => (
+                      <TouchableOpacity key={k} style={[styles.periodChip, period === k && styles.periodChipOn]} onPress={() => setPeriod(k)} accessibilityLabel={l}>
+                        <Text style={[styles.periodText, period === k && styles.periodTextOn]}>{l}</Text>
+                      </TouchableOpacity>
+                    ))}
                   </View>
-                  {reports.map((r) => {
-                    const st = REPORT_STATUS[r.status] || REPORT_STATUS.draft;
-                    return (
-                      <View key={r.id} style={styles.reportRow}>
-                        <View style={styles.flex}>
-                          <Text style={styles.reportGroup}>{r.groupName}</Text>
-                          {r.head ? <Text style={styles.reportHead}>{r.head}</Text> : null}
-                        </View>
-                        <Text style={[styles.reportProgress, styles.colProgress]}>{r.tasks_completed}/{r.tasks_assigned} tasks</Text>
-                        <View style={styles.colStatus}>
-                          <View style={[styles.pill, { backgroundColor: st.bg }]}>
-                            <Text style={[styles.pillText, { color: st.fg }]}>{st.label}</Text>
+                  <View style={styles.donutRow}>
+                    <DonutChart
+                      segments={donut}
+                      centerValue={`${periodCounts.rate}%`}
+                      centerLabel="Approved"
+                    />
+                    <View style={styles.donutLegend}>
+                      {donut.map((d) => {
+                        const pct = periodCounts.total > 0 ? Math.round((d.value / periodCounts.total) * 1000) / 10 : 0;
+                        return (
+                          <View key={d.key} style={styles.donutLegendRow}>
+                            <View style={[styles.legendDot, { backgroundColor: d.color }]} />
+                            <Text style={styles.donutLegendLabel}>{d.label}</Text>
+                            <Text style={styles.donutLegendValue}>{d.value}</Text>
+                            <Text style={styles.donutLegendPct}>{pct}%</Text>
                           </View>
-                        </View>
-                        <TouchableOpacity style={styles.colAction} onPress={() => go('AdminCalendar', { view: 'reports', reportGroupId: r.worker_group_id, reportDate: r.report_date })} accessibilityLabel={`View report ${r.groupName}`}>
-                          <Text style={styles.link}>View report</Text>
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })}
-                </>
-              )}
-            </Panel>
+                        );
+                      })}
+                      <Text style={styles.donutTotal}>{periodCounts.total} scheduled tasks</Text>
+                    </View>
+                  </View>
+                </Panel>
+              </View>
 
-            <Panel title="Overall Maintenance Progress" subtitle={period === 'today' ? 'Today' : 'This week'}>
-              <View style={styles.periodRow}>
-                {[['week', 'This week'], ['today', 'Today']].map(([k, l]) => (
-                  <TouchableOpacity key={k} style={[styles.periodChip, period === k && styles.periodChipOn]} onPress={() => setPeriod(k)} accessibilityLabel={l}>
-                    <Text style={[styles.periodText, period === k && styles.periodTextOn]}>{l}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              <View style={styles.donutRow}>
-                <DonutChart
-                  segments={donut}
-                  centerValue={`${periodCounts.rate}%`}
-                  centerLabel="Approved"
-                />
-                <View style={styles.donutLegend}>
-                  {donut.map((d) => {
-                    const pct = periodCounts.total > 0 ? Math.round((d.value / periodCounts.total) * 1000) / 10 : 0;
-                    return (
-                      <View key={d.key} style={styles.donutLegendRow}>
-                        <View style={[styles.legendDot, { backgroundColor: d.color }]} />
-                        <Text style={styles.donutLegendLabel}>{d.label}</Text>
-                        <Text style={styles.donutLegendValue}>{d.value}</Text>
-                        <Text style={styles.donutLegendPct}>{pct}%</Text>
-                      </View>
-                    );
-                  })}
-                  <Text style={styles.donutTotal}>{periodCounts.total} scheduled tasks</Text>
-                </View>
-              </View>
-            </Panel>
+              <Panel style={styles.reportsPanel} title="Today's Group Reports" subtitle="Review and approve daily submissions." actionLabel="View all" onAction={() => go('DailyReports', { status: 'submitted' })}>
+                {reports.length === 0 ? (
+                  <View style={styles.emptyBox}>
+                    <Ionicons name="document-outline" size={28} color={colors.textMuted} />
+                    <Text style={styles.emptyText}>No reports submitted yet today.</Text>
+                  </View>
+                ) : (
+                  <>
+                    <View style={styles.tableHead}>
+                      <Text style={[styles.th, styles.flex]}>GROUP / SUBMITTED BY</Text>
+                      <Text style={[styles.th, styles.colProgress]}>PROGRESS</Text>
+                      <Text style={[styles.th, styles.colStatus]}>STATUS</Text>
+                      <Text style={[styles.th, styles.colAction]} />
+                    </View>
+                    {reports.map((r) => {
+                      const st = REPORT_STATUS[r.status] || REPORT_STATUS.draft;
+                      return (
+                        <View key={r.id} style={styles.reportRow}>
+                          <View style={styles.flex}>
+                            <Text style={styles.reportGroup}>{r.groupName}</Text>
+                            {r.head ? <Text style={styles.reportHead}>{r.head}</Text> : null}
+                          </View>
+                          <Text style={[styles.reportProgress, styles.colProgress]}>{r.tasks_completed}/{r.tasks_assigned} tasks</Text>
+                          <View style={styles.colStatus}>
+                            <View style={[styles.pill, { backgroundColor: st.bg }]}>
+                              <Text style={[styles.pillText, { color: st.fg }]}>{st.label}</Text>
+                            </View>
+                          </View>
+                          <TouchableOpacity style={styles.colAction} onPress={() => go('DailyReports', { reportGroupId: r.worker_group_id, reportDate: r.report_date })} accessibilityLabel={`View report ${r.groupName}`}>
+                            <Text style={styles.link}>View report</Text>
+                          </TouchableOpacity>
+                        </View>
+                      );
+                    })}
+                  </>
+                )}
+              </Panel>
+            </View>
 
             <View style={styles.darkPanel}>
               <View style={styles.darkHeader}>
                 <Text style={styles.darkTitle}>Group Performance</Text>
-                <Text style={styles.darkSub}>Approved tasks per day, last 14 days</Text>
+                <Text style={styles.darkSub}>Approved tasks per day, last 7 days</Text>
               </View>
               {groupChart.series.length === 0 ? (
                 <Text style={styles.darkEmpty}>No worker groups yet.</Text>
               ) : (
                 <>
-                  <LineChart series={groupChart.series} labels={groupChart.labels} />
+                  <LineChart series={groupChart.series} labels={groupChart.labels} height={190} />
                   <View style={styles.groupLegend}>
                     {groupChart.series.map((g) => (
-                      <View key={g.key} style={styles.groupLegendItem}>
-                        <View style={[styles.legendDot, { backgroundColor: g.color }]} />
-                        <Text style={styles.groupName}>{g.name}</Text>
+                      <View key={g.key} style={styles.groupTile}>
+                        <View style={styles.groupTileTop}>
+                          <View style={[styles.legendDot, { backgroundColor: g.color }]} />
+                          <Text style={styles.groupName} numberOfLines={1}>{g.name}</Text>
+                        </View>
                         <Text style={styles.groupRate}>{g.rate}%</Text>
-                        <Text style={styles.groupCount}>{g.done}/{g.total}</Text>
+                        <Text style={styles.groupCount}>{g.done}/{g.total} approved</Text>
                       </View>
                     ))}
                   </View>
@@ -303,23 +309,28 @@ const styles = StyleSheet.create({
   periodChipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   periodText: { fontSize: 13, color: colors.textSecondary, fontWeight: '500' },
   periodTextOn: { color: colors.white },
-  donutRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 32, padding: 20 },
-  donutLegend: { flexGrow: 1, flexBasis: 260, minWidth: 240 },
+  donutRow: { alignItems: 'center', gap: 20, padding: 20 },
+  donutLegend: { alignSelf: 'stretch' },
   donutLegendRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   donutLegendLabel: { flex: 1, fontSize: 14, color: colors.dark },
   donutLegendValue: { width: 44, textAlign: 'right', fontSize: 14, fontWeight: '600', color: colors.dark },
   donutLegendPct: { width: 60, textAlign: 'right', fontSize: 13, color: colors.textMuted },
   donutTotal: { fontSize: 13, color: colors.textMuted, marginTop: 10 },
+  progressRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 16, marginBottom: 16 },
+  fillPanel: { marginBottom: 0 },
+  progressSquare: { flexGrow: 0, flexShrink: 0, flexBasis: 400, minWidth: 300, maxWidth: '100%' },
+  reportsPanel: { flexGrow: 1, flexShrink: 1, flexBasis: 420, minWidth: 300, marginBottom: 0 },
   darkPanel: { backgroundColor: '#142D4E', borderRadius: 12, marginBottom: 16, paddingBottom: 8, overflow: 'hidden' },
-  darkHeader: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 },
+  darkHeader: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
   darkTitle: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
   darkSub: { fontSize: 13, color: '#94A3B8', marginTop: 2 },
   darkEmpty: { fontSize: 14, color: '#CBD5E1', padding: 20 },
-  groupLegend: { flexDirection: 'row', flexWrap: 'wrap', gap: 24, paddingHorizontal: 20, paddingVertical: 12 },
-  groupLegendItem: { flexDirection: 'row', alignItems: 'center' },
-  groupName: { fontSize: 14, color: '#FFFFFF', marginRight: 8 },
-  groupRate: { fontSize: 14, fontWeight: '700', color: '#FFFFFF', marginRight: 6 },
-  groupCount: { fontSize: 12, color: '#94A3B8' },
+  groupLegend: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16, paddingVertical: 10 },
+  groupTile: { minWidth: 96, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.07)' },
+  groupTileTop: { flexDirection: 'row', alignItems: 'center' },
+  groupName: { fontSize: 12, color: '#CBD5E1', flexShrink: 1 },
+  groupRate: { fontSize: 16, fontWeight: '700', color: '#FFFFFF', marginTop: 1 },
+  groupCount: { fontSize: 11, color: '#94A3B8' },
   screen: { flex: 1, backgroundColor: '#F5F7FA' },
   flex: { flex: 1 },
   loader: { margin: 40 },

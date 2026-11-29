@@ -78,11 +78,11 @@ export default function LoginScreen() {
           {/* Logo / Header */}
           <View style={styles.brandContainer}>
             <View style={styles.brandIcon}>
-              <Ionicons name="sunny" size={32} color={colors.white} />
+              <Ionicons name="sunny" size={32} color="#142D4E" />
             </View>
-            <Text style={styles.brandName}>Solar PM Hub</Text>
+            <Text style={styles.brandName}>KIRAHON</Text>
             <Text style={styles.brandSubtitle}>
-              Preventive Maintenance Scheduling System
+              Solar Power Plant - Preventive Maintenance
             </Text>
           </View>
 
@@ -252,7 +252,7 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.dark,
+    backgroundColor: '#142D4E',
   },
   scrollContent: {
     flexGrow: 1,
@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 16,
-    backgroundColor: colors.primary,
+    backgroundColor: '#F4C542',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,
@@ -288,8 +288,8 @@ const styles = StyleSheet.create({
   brandName: {
     fontSize: 24,
     fontWeight: '800',
-    color: colors.dark,
-    letterSpacing: -0.5,
+    color: '#142D4E',
+    letterSpacing: 3,
   },
   brandSubtitle: {
     fontSize: 13,

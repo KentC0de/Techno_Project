@@ -56,9 +56,10 @@ export default function WorkerLoginScreen({ navigation }) {
           {/* Logo */}
           <View style={styles.logoRow}>
             <View style={styles.logoBox}>
-              <Ionicons name="sunny" size={28} color={colors.white} />
+              <Ionicons name="sunny" size={30} color="#142D4E" />
             </View>
-            <Text style={styles.logoText}>Solar PM Hub</Text>
+            <Text style={styles.logoText}>KIRAHON</Text>
+            <Text style={styles.logoSub}>SOLAR POWER PLANT</Text>
           </View>
 
           {/* Title block */}
@@ -168,21 +169,23 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 14,
-    backgroundColor: colors.primary,
+    backgroundColor: '#F4C542',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 4,
+    elevation: 3,
   },
   logoText: {
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: '800',
-    color: colors.dark,
-    letterSpacing: 0.3,
+    color: '#142D4E',
+    letterSpacing: 3,
+  },
+  logoSub: {
+    fontSize: 10,
+    color: '#64748B',
+    letterSpacing: 3,
+    marginTop: 2,
   },
   title: {
     fontSize: 30,

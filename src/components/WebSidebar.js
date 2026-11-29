@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,15 +7,12 @@ import {
   StyleSheet,
   Platform,
   Animated,
-  Modal,
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { useSidebar } from '../context/SidebarContext';
-import { useSystemFilter } from '../context/SystemFilterContext';
-import { useAction } from '../hooks/useAction';
 import { useSubmittedReportsCount } from '../hooks/useSubmittedReportsCount';
 import { fetchScheduleRules, fetchTaskLogs } from '../lib/dataService';
 import {
@@ -28,39 +25,28 @@ import { computeTaskCounts } from '../utils/taskStatus';
 import { colors, shell } from '../theme';
 
 const ROUTE_LABELS = {
-  Dashboard: 'Dashboard • Solar PM Hub',
-  Settings: 'Settings • Solar PM Hub',
-  AdminCalendar: 'Schedule Calendar • Solar PM Hub',
-  ReportsList: 'Reports • Solar PM Hub',
-  ReportDetail: 'Report Detail • Solar PM Hub',
-  SetSchedule: 'Set Schedule • Solar PM Hub',
-  AssignWorkers: 'Assign Workers • Solar PM Hub',
-  ManageEquipment: 'Equipment & Systems • Solar PM Hub',
-  Performance: 'Performance Report • Solar PM Hub',
-  SiteMap: 'Site Map • Solar PM Hub',
-  Users: 'User Roles • Solar PM Hub',
-  ActivityLogs: 'Activity Logs • Solar PM Hub',
-  WorkerToday: 'Worker View • Solar PM Hub',
-  ChooseWork: 'My System • Solar PM Hub',
+  Dashboard: 'Dashboard • Kirahon',
+  Settings: 'Settings • Kirahon',
+  AdminCalendar: 'Maintenance Schedule • Kirahon',
+  DailyReports: 'Daily Reports • Kirahon',
+  ReportsList: 'Reports • Kirahon',
+  ReportDetail: 'Report Detail • Kirahon',
+  SetSchedule: 'Set Schedule • Kirahon',
+  AssignWorkers: 'Assign Workers • Kirahon',
+  ManageEquipment: 'Equipment & Systems • Kirahon',
+  Performance: 'Performance Report • Kirahon',
+  SiteMap: 'Site Map • Kirahon',
+  Users: 'User Roles • Kirahon',
+  ActivityLogs: 'Activity Logs • Kirahon',
+  WorkerToday: 'Worker View • Kirahon',
+  ChooseWork: 'My System • Kirahon',
 };
 
-const SYSTEMS = [
-  { id: 'A', name: 'A - Inverter Station Area', desc: 'Inverter Station Area', color: '#2563A6' },
-  { id: 'B', name: 'B - PV Field Area', desc: 'PV Field Area', color: '#10B981' },
-  { id: 'C', name: 'C - MV & LV System', desc: 'MV & LV System', color: '#F59E0B' },
-  { id: 'D', name: 'D - Other System', desc: 'Other Systems', color: '#8B5CF6' },
-];
-
 export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const { isCollapsed, toggleCollapse } = useSidebar();
-  const { selectedSystem, setSelectedSystem, systemOptions } = useSystemFilter();
-  const runAction = useAction();
 
-  const [systemsGroupOpen, setSystemsGroupOpen] = useState(true);
-  const [systemDropdownOpen, setSystemDropdownOpen] = useState(false);
-  const [railFlyoutOpen, setRailFlyoutOpen] = useState(false);
 
   // Animated width for smooth expand / collapse
   const sidebarWidthAnim = useRef(new Animated.Value(isCollapsed ? 72 : 260)).current;
@@ -76,7 +62,7 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
   // Update browser document.title on route change
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      document.title = ROUTE_LABELS[activeRoute] || 'Solar PM Hub';
+      document.title = ROUTE_LABELS[activeRoute] || 'Kirahon';
     }
   }, [activeRoute]);
 
@@ -119,26 +105,6 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
     };
   }, [rules, weekLogs, currentWeek, todayStr]);
 
-  const handleSignOut = () => {
-    runAction({
-      confirm: {
-        title: 'Sign Out?',
-        message: 'Are you sure you want to end your session?',
-        confirmText: 'Sign out',
-        cancelText: 'Stay signed in',
-        tone: 'danger',
-        icon: 'log-out-outline',
-      },
-      loading: 'Signing out...',
-      action: async () => {
-        await signOut();
-      },
-      success: 'Signed out successfully',
-    });
-  };
-
-  const currentSystemObj = systemOptions.find((s) => s.id === selectedSystem) || systemOptions[0];
-
   const adminNavItems = [
     { id: 'dashboard', key: 'Dashboard', section: 'WORKSPACE', label: 'Dashboard', icon: 'grid-outline' },
     {
@@ -149,13 +115,11 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
     },
     {
       id: 'daily-reports',
-      key: 'AdminCalendar',
+      key: 'DailyReports',
       label: 'Daily Reports',
       icon: 'document-text-outline',
-      navigateParams: { view: 'reports' },
       badge: submittedReportsCount > 0 ? (submittedReportsCount > 99 ? '99+' : submittedReportsCount) : null,
       badgeColor: shell.accent,
-      noActive: true,
     },
     { id: 'site-map', key: 'SiteMap', label: 'Site Map', icon: 'map-outline' },
     {
@@ -181,22 +145,6 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
 
   const navItems = isAdmin ? adminNavItems : workerNavItems;
 
-  const handleSystemSelect = (systemId) => {
-    setSelectedSystem(systemId);
-    setSystemDropdownOpen(false);
-    setRailFlyoutOpen(false);
-    onNavigate('AdminCalendar');
-  };
-
-  const userInitials = useMemo(() => {
-    const name = user?.full_name || (isAdmin ? 'Admin' : 'Worker');
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return (parts[0]?.[0] || 'A').toUpperCase();
-  }, [user, isAdmin]);
-
   return (
     <Animated.View style={[styles.sidebar, { width: sidebarWidthAnim }]}>
       {/* 1. Header / Brand Bar (Pinned Top) */}
@@ -217,19 +165,21 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
         )}
 
         {/* Toggle / Collapse Button */}
-        <TouchableOpacity
-          style={styles.collapseToggleBtn}
-          onPress={toggleCollapse}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          title={isCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
-        >
-          <Ionicons
-            name={isCollapsed ? 'chevron-forward' : 'chevron-back'}
-            size={18}
-            color={colors.textMuted}
-          />
-        </TouchableOpacity>
+        {!onClose && (
+          <TouchableOpacity
+            style={styles.collapseToggleBtn}
+            onPress={toggleCollapse}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            title={isCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
+          >
+            <Ionicons
+              name={isCollapsed ? 'chevron-forward' : 'chevron-back'}
+              size={18}
+              color={colors.textMuted}
+            />
+          </TouchableOpacity>
+        )}
 
         {onClose && (
           <TouchableOpacity
@@ -241,90 +191,6 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
           </TouchableOpacity>
         )}
       </View>
-
-      {/* 2. Workspace / System Selector Dropdown (Pinned Top) */}
-      {isAdmin && (
-        <View style={[styles.systemSelectContainer, isCollapsed && styles.systemSelectContainerCollapsed]}>
-          <TouchableOpacity
-            style={[styles.systemSelectorBox, isCollapsed && styles.systemSelectorBoxCollapsed]}
-            onPress={() => {
-              if (isCollapsed) {
-                setRailFlyoutOpen(true);
-              } else {
-                setSystemDropdownOpen((v) => !v);
-              }
-            }}
-            activeOpacity={0.8}
-          >
-            <View style={styles.systemSelectorLeft}>
-              <View style={styles.systemIconCircle}>
-                <Ionicons name="flash-outline" size={14} color={colors.primary} />
-              </View>
-              {!isCollapsed && (
-                <View style={styles.systemSelectorText}>
-                  <Text style={styles.systemSelectorLabel} numberOfLines={1} ellipsizeMode="tail">
-                    {currentSystemObj.shortLabel}
-                  </Text>
-                  <Text style={styles.systemSelectorSub} numberOfLines={1}>
-                    Workspace filter
-                  </Text>
-                </View>
-              )}
-            </View>
-            {!isCollapsed && (
-              <Ionicons
-                name={systemDropdownOpen ? 'chevron-up' : 'chevron-down'}
-                size={16}
-                color={colors.textMuted}
-              />
-            )}
-          </TouchableOpacity>
-
-          {/* System Dropdown Popover in Expanded state */}
-          {!isCollapsed && systemDropdownOpen && (
-            <View style={styles.dropdownPopover}>
-              {systemOptions.map((opt) => {
-                const isSelected = opt.id === selectedSystem;
-                return (
-                  <TouchableOpacity
-                    key={opt.id}
-                    style={[styles.dropdownItem, isSelected && styles.dropdownItemActive]}
-                    onPress={() => handleSystemSelect(opt.id)}
-                    activeOpacity={0.7}
-                  >
-                    <View style={styles.dropdownItemLeft}>
-                      <View
-                        style={[
-                          styles.dropdownItemDot,
-                          isSelected && { backgroundColor: colors.primary },
-                        ]}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          style={[
-                            styles.dropdownItemLabel,
-                            isSelected && styles.dropdownItemLabelActive,
-                          ]}
-                          numberOfLines={1}
-                          ellipsizeMode="tail"
-                        >
-                          {opt.label}
-                        </Text>
-                        <Text style={styles.dropdownItemDesc} numberOfLines={1}>
-                          {opt.description}
-                        </Text>
-                      </View>
-                    </View>
-                    {isSelected && (
-                      <Ionicons name="checkmark" size={16} color={colors.primary} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-        </View>
-      )}
 
       {/* 3. Middle Scrollable Area: Navigation Links + Systems Group */}
       <ScrollView
@@ -394,65 +260,6 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
             );
           })}
 
-          {/* 4. Expandable "Systems" Group with Full Names */}
-          {isAdmin && !isCollapsed && (
-            <View style={styles.systemsGroupContainer}>
-              <TouchableOpacity
-                style={styles.systemsGroupHeader}
-                onPress={() => setSystemsGroupOpen((v) => !v)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.systemsGroupHeaderLeft}>
-                  <Ionicons name="layers-outline" size={18} color={colors.textMuted} />
-                  <Text style={styles.systemsGroupTitle}>Systems</Text>
-                </View>
-                <Ionicons
-                  name={systemsGroupOpen ? 'chevron-down' : 'chevron-forward'}
-                  size={14}
-                  color={colors.textMuted}
-                />
-              </TouchableOpacity>
-
-              {systemsGroupOpen && (
-                <View style={styles.systemsTreeWrapper}>
-                  {/* Tree vertical connector line */}
-                  <View style={styles.treeLine} />
-                  {SYSTEMS.map((sys) => {
-                    const isSysActive = selectedSystem === sys.id;
-                    return (
-                      <TouchableOpacity
-                        key={sys.id}
-                        style={[
-                          styles.systemSubItem,
-                          isSysActive && styles.systemSubItemActive,
-                        ]}
-                        onPress={() => handleSystemSelect(sys.id)}
-                        activeOpacity={0.7}
-                      >
-                        <View
-                          style={[
-                            styles.subItemDot,
-                            { backgroundColor: sys.color },
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.systemSubLabel,
-                            isSysActive && styles.systemSubLabelActive,
-                          ]}
-                          numberOfLines={1}
-                          ellipsizeMode="tail"
-                          title={sys.name}
-                        >
-                          {sys.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              )}
-            </View>
-          )}
         </View>
       </ScrollView>
 
@@ -475,97 +282,6 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
         </View>
       )}
 
-      {/* 6. User Footer Card (Pinned Bottom) */}
-      <View style={[styles.footer, isCollapsed && styles.footerCollapsed]}>
-        <View style={[styles.userCard, isCollapsed && styles.userCardCollapsed]}>
-          <View style={styles.avatarCircle}>
-            <Text style={styles.avatarInitials}>{userInitials}</Text>
-          </View>
-
-          {!isCollapsed && (
-            <View style={styles.userInfo}>
-              <Text style={styles.userName} numberOfLines={1}>
-                {user?.full_name || (isAdmin ? 'Administrator' : 'Worker')}
-              </Text>
-              <Text style={styles.userRole} numberOfLines={1}>
-                {user?.email || (isAdmin ? 'Admin' : 'Field Worker')}
-              </Text>
-            </View>
-          )}
-
-          <TouchableOpacity
-            style={styles.signOutIconBtn}
-            onPress={handleSignOut}
-            activeOpacity={0.7}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            title="Sign Out"
-          >
-            <Ionicons name="log-out-outline" size={18} color="#EF4444" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* 7. Collapsed Rail Flyout Modal / Card */}
-      {isCollapsed && railFlyoutOpen && (
-        <Modal
-          visible={railFlyoutOpen}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={() => setRailFlyoutOpen(false)}
-        >
-          <TouchableOpacity
-            style={styles.flyoutModalBackdrop}
-            activeOpacity={1}
-            onPress={() => setRailFlyoutOpen(false)}
-          >
-            <View style={styles.railFlyoutCard}>
-              <View style={styles.flyoutHeader}>
-                <Text style={styles.flyoutTitle}>Select System</Text>
-                <TouchableOpacity
-                  onPress={() => setRailFlyoutOpen(false)}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                >
-                  <Ionicons name="close" size={16} color={colors.textMuted} />
-                </TouchableOpacity>
-              </View>
-
-              {systemOptions.map((opt) => {
-                const isSelected = opt.id === selectedSystem;
-                return (
-                  <TouchableOpacity
-                    key={opt.id}
-                    style={[styles.flyoutItem, isSelected && styles.flyoutItemActive]}
-                    onPress={() => handleSystemSelect(opt.id)}
-                    activeOpacity={0.7}
-                  >
-                    <View style={styles.flyoutItemLeft}>
-                      <View
-                        style={[
-                          styles.flyoutDot,
-                          isSelected && { backgroundColor: colors.primary },
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.flyoutItemLabel,
-                          isSelected && styles.flyoutItemLabelActive,
-                        ]}
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                      >
-                        {opt.label}
-                      </Text>
-                    </View>
-                    {isSelected && (
-                      <Ionicons name="checkmark" size={14} color={colors.primary} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </TouchableOpacity>
-        </Modal>
-      )}
     </Animated.View>
   );
 }
@@ -619,13 +335,13 @@ const styles = StyleSheet.create({
   collapseToggleBtn: {
     padding: 6,
     borderRadius: 6,
-    backgroundColor: '#15181E',
+    backgroundColor: '#1B3A63',
     marginLeft: 6,
   },
   closeBtn: {
     padding: 6,
     borderRadius: 6,
-    backgroundColor: '#1E1E1E',
+    backgroundColor: '#1B3A63',
     marginLeft: 6,
   },
   // System Selector Dropdown
@@ -643,7 +359,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#15181E',
+    backgroundColor: '#1B3A63',
     borderWidth: 1,
     borderColor: '#262626',
     borderRadius: 8,
@@ -687,7 +403,7 @@ const styles = StyleSheet.create({
     top: 50,
     left: 12,
     right: 12,
-    backgroundColor: '#15181E',
+    backgroundColor: '#1B3A63',
     borderWidth: 1,
     borderColor: '#262626',
     borderRadius: 8,
@@ -817,7 +533,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#171717',
+    borderTopColor: '#2B4666',
   },
   systemsGroupHeader: {
     flexDirection: 'row',
@@ -858,7 +574,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   systemSubItemActive: {
-    backgroundColor: '#15181E',
+    backgroundColor: '#1B3A63',
   },
   subItemDot: {
     width: 6,
@@ -881,7 +597,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     marginBottom: 12,
     padding: 12,
-    backgroundColor: '#15181E',
+    backgroundColor: '#1B3A63',
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#262626',
@@ -918,60 +634,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderRadius: 3,
   },
-  // Footer
-  footer: {
-    paddingHorizontal: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#171717',
-  },
-  footerCollapsed: {
-    paddingHorizontal: 8,
-    alignItems: 'center',
-  },
-  userCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  userCardCollapsed: {
-    flexDirection: 'column',
-    gap: 8,
-  },
-  avatarCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#27272A',
-    borderWidth: 1,
-    borderColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitials: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  userInfo: {
-    flex: 1,
-    marginLeft: 10,
-    marginRight: 6,
-  },
-  userName: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.white,
-  },
-  userRole: {
-    fontSize: 10,
-    color: colors.textMuted,
-  },
-  signOutIconBtn: {
-    padding: 6,
-    borderRadius: 6,
-    backgroundColor: '#1E1515',
-  },
   // Rail Flyout
   flyoutModalBackdrop: {
     flex: 1,
@@ -982,7 +644,7 @@ const styles = StyleSheet.create({
   },
   railFlyoutCard: {
     width: 240,
-    backgroundColor: '#15181E',
+    backgroundColor: '#1B3A63',
     borderWidth: 1,
     borderColor: '#262626',
     borderRadius: 8,

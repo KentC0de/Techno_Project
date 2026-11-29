@@ -75,7 +75,7 @@ export default function MaintenanceScreen() {
         </TouchableOpacity>
 
         <Text style={styles.subNote}>We'll be back soon</Text>
-        <Text style={styles.footerBrand}>Solar PM Hub</Text>
+        <Text style={styles.footerBrand}>Kirahon</Text>
       </View>
     </View>
   );

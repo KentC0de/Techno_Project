@@ -25,6 +25,7 @@ import {
   undoTaskLog,
   getSavedWorkerSelection,
   fetchCategories,
+  fetchGroupDailyReports,
 } from '../../lib/dataService';
 import {
   formatDate,
@@ -48,7 +49,7 @@ import { useWorkerGroups } from '../../hooks/useWorkerGroups';
 import { useWorkers } from '../../hooks/useWorkers';
 import { useAction } from '../../hooks/useAction';
 import { useToast } from '../../components/feedback';
-import { getTaskState, computeTaskCounts } from '../../utils/taskStatus';
+import { getTaskState, computeTaskCounts, applyReportStatus } from '../../utils/taskStatus';
 import { a11yRole } from '../../utils/a11y';
 import WorkerNotificationsModal from '../../components/WorkerNotificationsModal';
 import { useNotificationsContext } from '../../context/NotificationsProvider';
@@ -129,6 +130,18 @@ export default function TodayScreen({ navigation, route }) {
     staleTime: 15 * 1000,
     refetchInterval: 60 * 1000,
   });
+
+  // The group's submitted reports: tasks of a submitted day must not fall back to "pending"
+  const { data: groupReports = [] } = useQuery({
+    queryKey: ['daily_reports', 'history', myGroupId],
+    queryFn: () => fetchGroupDailyReports(myGroupId, 30),
+    enabled: !!myGroupId,
+    staleTime: 15 * 1000,
+  });
+  const reportStatusByDate = useMemo(
+    () => Object.fromEntries((groupReports || []).map((r) => [r.report_date, r.status])),
+    [groupReports]
+  );
 
   const loading = rulesLoading || logsLoading;
   const error = rulesError?.message || logsError?.message || null;
@@ -239,8 +252,8 @@ export default function TodayScreen({ navigation, route }) {
   // Compute all tasks for the filtered rules
   const allTasks = useMemo(() => {
     if (!rules || rules.length === 0) return [];
-    return buildDueTasks(rules, logs, pastWindowStart, futureWindowEnd);
-  }, [rules, logs, pastWindowStart, futureWindowEnd]);
+    return applyReportStatus(buildDueTasks(rules, logs, pastWindowStart, futureWindowEnd), reportStatusByDate);
+  }, [rules, logs, pastWindowStart, futureWindowEnd, reportStatusByDate]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -1215,7 +1228,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   heroCard: {
-    backgroundColor: '#0A0A0A',
+    backgroundColor: '#142D4E',
     borderRadius: 20,
     padding: 18,
     marginBottom: 16,
@@ -1331,7 +1344,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   systemChip: {
-    backgroundColor: '#1E1E1E',
+    backgroundColor: '#1B3A63',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -1483,8 +1496,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryVeryLight,
   },
   dayPillSelected: {
-    backgroundColor: '#0A0A0A',
-    borderColor: '#0A0A0A',
+    backgroundColor: '#142D4E',
+    borderColor: '#142D4E',
   },
   dayShort: {
     fontSize: 11,
@@ -1600,7 +1613,7 @@ const styles = StyleSheet.create({
     marginLeft: 3,
   },
   selectModeBtn: {
-    backgroundColor: '#1E1E1E',
+    backgroundColor: '#1B3A63',
     borderRadius: 6,
     paddingHorizontal: 10,
     paddingVertical: 5,

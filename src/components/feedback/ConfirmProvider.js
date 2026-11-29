@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#0A0A0A',
+    color: '#202B3C',
     textAlign: 'center',
     marginBottom: 8,
   },
@@ -322,7 +322,7 @@ const styles = StyleSheet.create({
     paddingRight: 12,
     fontSize: 14,
     fontWeight: '700',
-    color: '#0A0A0A',
+    color: '#202B3C',
     textAlign: 'center',
   },
   btnRow: {

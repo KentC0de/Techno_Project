@@ -140,7 +140,8 @@ Scan the displayed QR code with the **Expo Go (SDK 58)** app on your mobile devi
     │   ├── admin                  # Administrator screens
     │   │   ├── ManageEquipmentScreen.js
     │   │   ├── PerformanceScreen.js
-    │   │   ├── ScheduleCalendarScreen.js
+    │   │   ├── MaintenanceScheduleScreen.js
+    │   │   ├── DailyReportsScreen.js
     │   │   ├── SetScheduleScreen.js
     │   │   └── UsersScreen.js
     │   ├── auth                   # Authentication & user profile

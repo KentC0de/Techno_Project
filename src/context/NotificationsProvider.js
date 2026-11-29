@@ -208,10 +208,10 @@ export function NotificationsProvider({ children }) {
     };
   }, [userId, toast]);
 
-  // Update browser tab title on web: e.g. "(2) Solar PM Hub"
+  // Update browser tab title on web: e.g. "(2) Kirahon"
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const baseTitle = 'Solar PM Hub';
+      const baseTitle = 'Kirahon';
       if (unreadCount > 0) {
         document.title = `(${unreadCount}) ${baseTitle}`;
       } else {

@@ -391,7 +391,7 @@ export default function ProfileScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.versionText}>Solar PM • v1.0</Text>
+        <Text style={styles.versionText}>Kirahon • v1.0</Text>
       </ScrollView>
 
       {/* Notifications Modal */}

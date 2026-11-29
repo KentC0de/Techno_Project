@@ -21,6 +21,7 @@ export default function FilterPanel({
   value = {},
   onChange,
   resultCount,
+  defaults = null,
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const panelRef = useRef(null);
@@ -57,7 +58,9 @@ export default function FilterPanel({
     if (!onChange) return;
     const cleared = { ...value };
     sections.forEach((sec) => {
-      if (sec.key === 'range') {
+      if (defaults && Object.prototype.hasOwnProperty.call(defaults, sec.key)) {
+        cleared[sec.key] = defaults[sec.key];
+      } else if (sec.key === 'range') {
         cleared[sec.key] = 'day';
       } else if (sec.key === 'system') {
         cleared[sec.key] = 'ALL';
@@ -247,7 +250,7 @@ const styles = StyleSheet.create({
   },
   panelBase: {
     overflow: 'hidden',
-    shadowColor: '#0A0A0A',
+    shadowColor: '#142D4E',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.16,
     shadowRadius: 28,

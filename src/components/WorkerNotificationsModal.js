@@ -162,7 +162,7 @@ export default function WorkerNotificationsModal({ visible, onClose, onSelectNot
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#0A0A0A',
+    backgroundColor: '#142D4E',
   },
   header: {
     flexDirection: 'row',
@@ -171,7 +171,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#1F1F1F',
-    backgroundColor: '#0A0A0A',
+    backgroundColor: '#142D4E',
   },
   backBtn: {
     padding: 6,
@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 6,
-    backgroundColor: '#1E1E1E',
+    backgroundColor: '#1B3A63',
   },
   markAllText: {
     fontSize: 12,

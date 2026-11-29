@@ -10,7 +10,7 @@ export default function NotFoundScreen({ navigation }) {
 
   React.useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      document.title = 'Page Not Found • Solar PM Hub';
+      document.title = 'Page Not Found • Kirahon';
     }
   }, []);
 

@@ -25,7 +25,7 @@ import {
   submitDailyReport,
 } from '../../lib/dataService';
 import { formatDate, addDays, expandRuleDueDates } from '../../utils/schedule';
-import { getTaskState } from '../../utils/taskStatus';
+import { getTaskState, applyReportStatus } from '../../utils/taskStatus';
 import TaskStatusChip from '../../components/TaskStatusChip';
 import WorkerGroupBadge from '../../components/WorkerGroupBadge';
 import FilterButton from '../../components/FilterButton';
@@ -179,7 +179,11 @@ export default function WorkerReportScreen({ route }) {
   });
 
   const report = detailData?.report || null;
-  const tasks = detailData?.tasks || [];
+  const rawTasks = detailData?.tasks || [];
+  const tasks = useMemo(
+    () => applyReportStatus(rawTasks, report?.status ? { [selectedDate]: report.status } : {}),
+    [rawTasks, report?.status, selectedDate]
+  );
   const profilesMap = detailData?.profilesMap || new Map();
 
   // Compute live KPI counts
@@ -672,7 +676,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   header: {
-    backgroundColor: '#0A0A0A',
+    backgroundColor: '#142D4E',
     paddingTop: 14,
     paddingBottom: 12,
     paddingLeft: 16,
@@ -726,7 +730,7 @@ const styles = StyleSheet.create({
     paddingLeft: 12,
     paddingRight: 12,
     borderRadius: 8,
-    backgroundColor: '#171717',
+    backgroundColor: '#142D4E',
     borderWidth: 1,
     borderColor: '#262626',
   },

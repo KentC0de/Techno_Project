@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
+import { useAction } from '../hooks/useAction';
 import { useSidebar } from '../context/SidebarContext';
 import { useConnectionStatus } from '../context/ConnectionStatusContext';
 import NotificationBell from './NotificationBell';
@@ -22,15 +23,35 @@ export default function Header({
   rightAction = null,
   onNavigate = null,
 }) {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const navigation = useNavigation();
   const { toggleSidebar } = useSidebar();
+  const runAction = useAction();
   const { status: connStatus, lastCheckedTime } = useConnectionStatus();
   const { width } = useWindowDimensions();
   const isNarrow = width < 900;
   const isAdmin = user?.role === 'admin';
+  const handleSignOut = () => {
+    runAction({
+      confirm: {
+        title: 'Sign Out?',
+        message: 'Are you sure you want to end your session?',
+        confirmText: 'Sign out',
+        cancelText: 'Stay signed in',
+        tone: 'danger',
+        icon: 'log-out-outline',
+      },
+      loading: 'Signing out...',
+      action: async () => {
+        setUserMenuOpen(false);
+        await signOut();
+      },
+      success: 'Signed out successfully',
+    });
+  };
 
   const [tooltipVisible, setTooltipVisible] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const getStatusColor = () => {
     if (connStatus === 'connected') return '#10B981';
@@ -69,15 +90,17 @@ export default function Header({
       {showTopBar && (
         <View style={styles.topBar}>
           <View style={styles.topBarLeft}>
-            <TouchableOpacity
-              style={styles.menuBtn}
-              onPress={toggleSidebar}
-              activeOpacity={0.7}
-              accessibilityLabel="Toggle sidebar"
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Ionicons name="menu-outline" size={22} color={colors.textSecondary} />
-            </TouchableOpacity>
+            {isNarrow && (
+              <TouchableOpacity
+                style={styles.menuBtn}
+                onPress={toggleSidebar}
+                activeOpacity={0.7}
+                accessibilityLabel="Toggle sidebar"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="menu-outline" size={22} color={colors.textSecondary} />
+              </TouchableOpacity>
+            )}
             {!isNarrow && (
               <Text style={styles.breadcrumb} numberOfLines={1}>
                 Workspace <Text style={styles.breadcrumbSep}>/</Text>{' '}
@@ -94,17 +117,39 @@ export default function Header({
               </View>
             )}
             <NotificationBell onNavigate={handleBellNavigate} />
-            <View style={styles.userChip}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initials}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Account menu"
+              onHoverIn={() => setUserMenuOpen(true)}
+              onHoverOut={() => setUserMenuOpen(false)}
+              onPress={() => setUserMenuOpen((v) => !v)}
+              style={styles.userChipWrap}
+            >
+              <View style={styles.userChip}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{initials}</Text>
+                </View>
+                {!isNarrow && (
+                  <View>
+                    <Text style={styles.userName} numberOfLines={1}>{user?.full_name || 'Admin'}</Text>
+                    <Text style={styles.userRole}>Site Engineer</Text>
+                  </View>
+                )}
               </View>
-              {!isNarrow && (
-                <View>
-                  <Text style={styles.userName} numberOfLines={1}>{user?.full_name || 'Admin'}</Text>
-                  <Text style={styles.userRole}>Site Engineer</Text>
+              {userMenuOpen && (
+                <View style={styles.userMenu}>
+                  <TouchableOpacity
+                    style={styles.logoutItem}
+                    onPress={handleSignOut}
+                    activeOpacity={0.7}
+                    accessibilityLabel="Log out"
+                  >
+                    <Ionicons name="log-out-outline" size={16} color="#EF4444" />
+                    <Text style={styles.logoutText}>Log out</Text>
+                  </TouchableOpacity>
                 </View>
               )}
-            </View>
+            </Pressable>
           </View>
         </View>
       )}
@@ -164,6 +209,10 @@ const styles = StyleSheet.create({
     zIndex: 200,
   },
   topBarLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  userChipWrap: { position: 'relative', zIndex: 300 },
+  userMenu: { position: 'absolute', top: '100%', right: 0, paddingTop: 4, minWidth: 140, zIndex: 400 },
+  logoutItem: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingVertical: 10, paddingHorizontal: 14 },
+  logoutText: { fontSize: 13, fontWeight: '700', color: '#EF4444' },
   menuBtn: { padding: 8, borderRadius: 8, marginRight: 12 },
   breadcrumb: { fontSize: 14, color: colors.textSecondary },
   breadcrumbSep: { color: colors.textMuted },

@@ -29,7 +29,8 @@ import TodayScreen from '../screens/worker/TodayScreen';
 import WorkerReportScreen from '../screens/worker/WorkerReportScreen';
 
 // Admin screens
-import ScheduleCalendarScreen from '../screens/admin/ScheduleCalendarScreen';
+import MaintenanceScheduleScreen from '../screens/admin/MaintenanceScheduleScreen';
+import DailyReportsScreen from '../screens/admin/DailyReportsScreen';
 import SetScheduleScreen from '../screens/admin/SetScheduleScreen';
 import ManageEquipmentScreen from '../screens/admin/ManageEquipmentScreen';
 import PerformanceScreen from '../screens/admin/PerformanceScreen';
@@ -67,6 +68,7 @@ const webLinking = {
         screens: {
           Dashboard: 'admin/dashboard',
           AdminCalendar: 'admin/calendar',
+          DailyReports: 'admin/daily-reports',
           ReportsList: 'admin/reports',
           ReportDetail: 'admin/reports/detail',
           SetSchedule: 'admin/set-schedule',
@@ -172,8 +174,8 @@ function AdminTabNavigator() {
           let iconName = 'calendar';
           if (route.name === 'AdminCalendar') {
             iconName = focused ? 'calendar' : 'calendar-outline';
-          } else if (route.name === 'SetSchedule') {
-            iconName = focused ? 'create' : 'create-outline';
+          } else if (route.name === 'DailyReports') {
+            iconName = focused ? 'document-text' : 'document-text-outline';
           } else if (route.name === 'ManageEquipment') {
             iconName = focused ? 'hardware-chip' : 'hardware-chip-outline';
           } else if (route.name === 'Performance') {
@@ -187,13 +189,13 @@ function AdminTabNavigator() {
     >
       <Tab.Screen
         name="AdminCalendar"
-        component={ScheduleCalendarScreen}
-        options={{ tabBarLabel: 'Calendar' }}
+        component={MaintenanceScheduleScreen}
+        options={{ tabBarLabel: 'Schedule' }}
       />
       <Tab.Screen
-        name="SetSchedule"
-        component={SetScheduleScreen}
-        options={{ tabBarLabel: 'Set Schedule' }}
+        name="DailyReports"
+        component={DailyReportsScreen}
+        options={{ tabBarLabel: 'Reports' }}
       />
       <Tab.Screen
         name="ManageEquipment"
@@ -303,22 +305,16 @@ function ReportsRedirectStub({ navigation, route }) {
       const routeNames = state?.routeNames || [];
       const reportGroupId = route?.params?.reportGroupId || route?.params?.groupId || null;
       const reportDate = route?.params?.reportDate || route?.params?.date || null;
+      const params = { reportGroupId, reportDate };
 
-      if (routeNames.includes('AdminCalendar')) {
-        navigation.replace('AdminCalendar', {
-          view: 'reports',
-          reportGroupId,
-          reportDate,
-        });
+      if (routeNames.includes('DailyReports')) {
+        navigation.replace('DailyReports', params);
       } else {
-        navigation.navigate('AdminRoot', {
-          screen: 'AdminCalendar',
-          params: { view: 'reports', reportGroupId, reportDate },
-        });
+        navigation.navigate('AdminRoot', { screen: 'DailyReports', params });
       }
     } catch (_) {
       try {
-        navigation.navigate('AdminCalendar', { view: 'reports' });
+        navigation.navigate('DailyReports');
       } catch (err) {
         if (__DEV__) console.warn('Redirect stub error:', err);
       }
@@ -333,7 +329,8 @@ function ReportsRedirectStub({ navigation, route }) {
 }
 
 const SafeDashboard        = withPageBoundary(DashboardScreen,        'Dashboard');
-const SafeScheduleCalendar = withPageBoundary(ScheduleCalendarScreen, 'Schedule Calendar');
+const SafeScheduleCalendar = withPageBoundary(MaintenanceScheduleScreen, 'Maintenance Schedule');
+const SafeDailyReports     = withPageBoundary(DailyReportsScreen,     'Daily Reports');
 const SafeReportsList      = withPageBoundary(ReportsRedirectStub,    'Reports');
 const SafeReportDetail     = withPageBoundary(ReportsRedirectStub,    'Report Detail');
 const SafeSetSchedule      = withPageBoundary(SetScheduleScreen,      'Set Schedule');
@@ -384,7 +381,7 @@ function ResponsiveAdminLayout({ navigation }) {
   return (
     <View style={styles.webContainer}>
       {/* Desktop / Persistent Sidebar */}
-      {!isNarrow && sidebarOpen && (
+      {!isNarrow && (
         <View style={styles.sidebarWrapper}>
           <WebSidebar
             activeRoute={activeTab}
@@ -421,6 +418,7 @@ function ResponsiveAdminLayout({ navigation }) {
         >
           <AdminWebStack.Screen name="Dashboard" component={SafeDashboard} />
           <AdminWebStack.Screen name="AdminCalendar" component={SafeScheduleCalendar} />
+          <AdminWebStack.Screen name="DailyReports" component={SafeDailyReports} />
           <AdminWebStack.Screen name="ReportsList" component={SafeReportsList} />
           <AdminWebStack.Screen name="ReportDetail" component={SafeReportDetail} />
           <AdminWebStack.Screen name="SetSchedule" component={SafeSetSchedule} />
@@ -472,7 +470,7 @@ export default function AppNavigator() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <LoadingSkeleton message="Initializing Solar PM Hub..." />
+        <LoadingSkeleton message="Initializing Kirahon..." />
       </View>
     );
   }

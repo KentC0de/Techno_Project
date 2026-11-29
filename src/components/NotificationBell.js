@@ -81,8 +81,7 @@ export default function NotificationBell({ onNavigate }) {
       if (!onNavigate) return;
 
       if (item.type === 'report_submitted') {
-        onNavigate('AdminCalendar', {
-          view: 'reports',
+        onNavigate('DailyReports', {
           reportGroupId: item.data?.group_id || null,
           reportDate: item.data?.report_date || null,
         });

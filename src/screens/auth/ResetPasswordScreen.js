@@ -237,17 +237,17 @@ export default function ResetPasswordScreen({ navigation }) {
                 {isMobileBrowser ? (
                   <>
                     <Text style={styles.subtitle}>
-                      Password updated. Return to the Solar PM Hub app and log in with your new password.
+                      Password updated. Return to the Kirahon app and log in with your new password.
                     </Text>
                     <TouchableOpacity
                       style={styles.primaryBtn}
                       onPress={handleOpenApp}
                       activeOpacity={0.8}
                     >
-                      <Text style={styles.primaryBtnText}>Open Solar PM Hub App</Text>
+                      <Text style={styles.primaryBtnText}>Open Kirahon App</Text>
                     </TouchableOpacity>
                     <Text style={[styles.subtitle, { marginTop: 12, fontSize: 12 }]}>
-                      If the app doesn't open automatically, simply switch back to the Solar PM Hub app on your phone.
+                      If the app doesn't open automatically, simply switch back to the Kirahon app on your phone.
                     </Text>
                   </>
                 ) : (

@@ -1,4 +1,4 @@
-// Theme definitions: sky blue, black and white only.
+// Theme: Kirahon blue (#2563A6), navy (#142D4E), yellow accent (#F4C542) and white.
 // Soft greys for borders and light backgrounds.
 
 export const colors = {
@@ -8,7 +8,7 @@ export const colors = {
   primaryDark: '#1C5089',     // Darker sky blue
 
   dark: '#202B3C',            // Ink for headings and text
-  darkSurface: '#171717',     // Dark surface
+  darkSurface: '#142D4E',     // Dark surface
   darkMuted: '#52525B',       // Muted dark text
 
   white: '#FFFFFF',           // Backgrounds and cards
@@ -17,7 +17,7 @@ export const colors = {
 
   border: '#E2E8F0',          // Soft grey border
   borderLight: '#F1F5F9',     // Subtle border
-  borderDark: '#0A0A0A',      // Strong black border
+  borderDark: '#142D4E',      // Strong navy border
 
   // Status highlights within sky blue/black/white & muted accents
   textPrimary: '#202B3C',
@@ -32,42 +32,42 @@ export const colors = {
   danger: '#EF4444',
   dangerLight: '#FEE2E2',
 
-  // Frequency badges: D, W, M, Q, SA - distinct shades in sky blue / black / white palette
+  // Frequency badges: soft tinted background with deep text of the same hue
   frequency: {
     d: {
       code: 'D',
       label: 'Daily',
-      bg: '#EAF2FA',        // Very light sky
-      text: '#1C5089',      // Deep sky blue
-      border: '#C9DCF0',
+      bg: '#E0F2FE',
+      text: '#0369A1',
+      border: '#BAE6FD',
     },
     w: {
       code: 'W',
       label: 'Weekly',
-      bg: '#2563A6',        // Primary sky blue
-      text: '#FFFFFF',      // White
-      border: '#1C5089',
+      bg: '#E0E7FF',
+      text: '#3730A3',
+      border: '#C7D2FE',
     },
     M: {
       code: 'M',
       label: 'Monthly',
-      bg: '#0A0A0A',        // Black
-      text: '#FFFFFF',      // White
-      border: '#0A0A0A',
+      bg: '#F3E8FF',
+      text: '#7E22CE',
+      border: '#E9D5FF',
     },
     Q: {
       code: 'Q',
       label: 'Quarterly',
-      bg: '#5B8FC7',        // Light sky blue
-      text: '#0A0A0A',      // Black
-      border: '#2563A6',
+      bg: '#FFEDD5',
+      text: '#C2410C',
+      border: '#FED7AA',
     },
     SA: {
       code: 'SA',
       label: 'Semi-Annual',
-      bg: '#1C5089',        // Deep ocean/sky blue
-      text: '#FFFFFF',      // White
-      border: '#075985',
+      bg: '#FCE7F3',
+      text: '#BE185D',
+      border: '#FBCFE8',
     },
   },
 

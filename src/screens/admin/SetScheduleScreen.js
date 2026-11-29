@@ -4,7 +4,7 @@ import { colors } from '../../theme';
 
 /**
  * SetScheduleScreen (Redirect):
- * "Set Schedule" has been replaced by the "Add Task" modal on ScheduleCalendarScreen.
+ * "Set Schedule" has been replaced by the "Add Task" modal on MaintenanceScheduleScreen.
  * Any deep-link or navigation to 'SetSchedule' cleanly redirects to 'AdminCalendar' with openAddTask: true.
  */
 export default function SetScheduleScreen({ navigation }) {

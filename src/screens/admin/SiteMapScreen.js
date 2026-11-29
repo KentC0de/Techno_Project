@@ -23,8 +23,8 @@ import {
 } from '../../lib/siteMapService';
 import { colors } from '../../theme';
 
-const CELL_W = 52;
-const CELL_H = 26;
+const CELL_W = 62;
+const CELL_H = 28;
 const ROW_LABEL_W = 30;
 const EXCEL_ORDER = ['Area 3', 'Area 2', 'Area 1']; // same left-to-right order as the Excel tracker
 const FILTER_DEFAULTS = { area: 'all', activity: 'module', cycle: 1, round: 1 };
@@ -408,24 +408,24 @@ const styles = StyleSheet.create({
   cellDim: { opacity: 0.25 },
   configBtn: { flexDirection: 'row', alignItems: 'center', minHeight: 38, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: colors.primary },
   configBtnText: { fontSize: 13, fontWeight: '600', color: colors.primary, marginLeft: 6 },
-  statusDone: { fontSize: 14, fontWeight: '700', color: '#166534', marginBottom: 6 },
-  statusPending: { fontSize: 14, fontWeight: '700', color: colors.textMuted },
+  statusDone: { fontSize: 13, fontWeight: '700', color: '#166534', marginBottom: 6 },
+  statusPending: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
   columns: { flexDirection: 'row', flexWrap: 'wrap' },
-  mainCol: { flexGrow: 2, flexBasis: 560, minWidth: 320, marginRight: 16, marginBottom: 16 },
-  sideCol: { flexGrow: 1, flexBasis: 300, minWidth: 280 },
+  mainCol: { flexGrow: 1, flexShrink: 1, flexBasis: 640, minWidth: 320, marginRight: 16, marginBottom: 16 },
+  sideCol: { width: 264, maxWidth: '100%', flexGrow: 0, flexShrink: 0 },
   panel: { backgroundColor: colors.white, borderRadius: 12, borderWidth: 1, borderColor: colors.border, marginBottom: 16, overflow: 'hidden' },
-  panelHeader: { paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
-  panelTitle: { fontSize: 16, fontWeight: '600', color: '#202B3C' },
-  panelSubtitle: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-  panelBody: { padding: 20 },
+  panelHeader: { paddingHorizontal: 16, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  panelTitle: { fontSize: 15, fontWeight: '600', color: '#202B3C' },
+  panelSubtitle: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  panelBody: { padding: 14 },
   loader: { margin: 32 },
   empty: { alignItems: 'center', padding: 40 },
   emptyTitle: { fontSize: 15, fontWeight: '600', color: colors.dark, marginTop: 8 },
   note: { fontSize: 14, color: colors.textSecondary, padding: 4 },
   hint: { fontSize: 13, color: '#92400E', backgroundColor: colors.warningLight, borderRadius: 8, padding: 10, marginTop: 8 },
-  gridScroll: { maxHeight: 640, padding: 12 },
+  gridScroll: { maxHeight: 720, padding: 12 },
   blocksRow: { flexDirection: 'row', alignItems: 'flex-start' },
-  block: { marginRight: 28 },
+  block: { marginRight: 32 },
   blockTitleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8, marginLeft: ROW_LABEL_W },
   blockTitle: { fontSize: 12, fontWeight: '700', color: colors.dark, letterSpacing: 0.8 },
   approvedPill: { marginLeft: 10, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, backgroundColor: '#BBF7D0', borderWidth: 1, borderColor: '#4ADE80' },
@@ -436,7 +436,7 @@ const styles = StyleSheet.create({
   cell: { width: CELL_W, height: CELL_H, marginRight: 2, borderRadius: 4, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   cellDone: { backgroundColor: '#BBF7D0', borderColor: '#4ADE80' },
   cellSelected: { borderColor: colors.dark, borderWidth: 2 },
-  cellText: { fontSize: 10, color: colors.textSecondary, fontWeight: '500' },
+  cellText: { fontSize: 11, color: colors.textSecondary, fontWeight: '500' },
   cellTextDone: { color: '#14532D', fontWeight: '700' },
   labelCell: { width: CELL_W, height: CELL_H, marginRight: 4, justifyContent: 'center', alignItems: 'center' },
   labelCellText: { fontSize: 11, fontWeight: '700', color: colors.textMuted },
@@ -444,13 +444,13 @@ const styles = StyleSheet.create({
   legendDot: { width: 14, height: 14, borderRadius: 4, borderWidth: 1, marginRight: 6 },
   legendPending: { backgroundColor: colors.white, borderColor: colors.border },
   legendText: { fontSize: 12, color: colors.textSecondary, marginRight: 16 },
-  progressRow: { marginBottom: 12 },
+  progressRow: { marginBottom: 10 },
   progressTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
-  progressLabel: { fontSize: 14, fontWeight: '500', color: colors.dark, flex: 1 },
-  progressValue: { fontSize: 14, color: colors.textSecondary },
+  progressLabel: { fontSize: 13, fontWeight: '500', color: colors.dark, flex: 1 },
+  progressValue: { fontSize: 13, color: colors.textSecondary },
   progressPct: { fontWeight: '700', color: colors.dark },
-  progressTrack: { height: 8, borderRadius: 4, backgroundColor: colors.borderLight, overflow: 'hidden' },
-  progressFill: { height: 8, borderRadius: 4, backgroundColor: '#16A34A' },
-  areaLine: { fontSize: 13, color: colors.textSecondary, marginTop: 4 },
-  detailLine: { fontSize: 14, color: colors.textSecondary, marginBottom: 6 },
+  progressTrack: { height: 7, borderRadius: 4, backgroundColor: colors.borderLight, overflow: 'hidden' },
+  progressFill: { height: 7, borderRadius: 4, backgroundColor: '#16A34A' },
+  areaLine: { fontSize: 12, color: colors.textSecondary, marginTop: 3 },
+  detailLine: { fontSize: 13, color: colors.textSecondary, marginBottom: 5 },
 });

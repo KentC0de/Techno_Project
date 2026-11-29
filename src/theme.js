@@ -32,43 +32,14 @@ export const colors = {
   danger: '#EF4444',
   dangerLight: '#FEE2E2',
 
-  // Frequency badges: soft tinted background with deep text of the same hue
+  // Frequency badges: one calm blue-grey tone for every frequency, so the letter
+  // (d, w, M, Q, SA) tells them apart and the status colors (green, amber, red) stand out.
   frequency: {
-    d: {
-      code: 'D',
-      label: 'Daily',
-      bg: '#E0F2FE',
-      text: '#0369A1',
-      border: '#BAE6FD',
-    },
-    w: {
-      code: 'W',
-      label: 'Weekly',
-      bg: '#E0E7FF',
-      text: '#3730A3',
-      border: '#C7D2FE',
-    },
-    M: {
-      code: 'M',
-      label: 'Monthly',
-      bg: '#F3E8FF',
-      text: '#7E22CE',
-      border: '#E9D5FF',
-    },
-    Q: {
-      code: 'Q',
-      label: 'Quarterly',
-      bg: '#FFEDD5',
-      text: '#C2410C',
-      border: '#FED7AA',
-    },
-    SA: {
-      code: 'SA',
-      label: 'Semi-Annual',
-      bg: '#FCE7F3',
-      text: '#BE185D',
-      border: '#FBCFE8',
-    },
+    d: { code: 'd', label: 'Daily', bg: '#EEF3F9', text: '#2B4666', border: '#D5E0EC' },
+    w: { code: 'w', label: 'Weekly', bg: '#EEF3F9', text: '#2B4666', border: '#D5E0EC' },
+    M: { code: 'M', label: 'Monthly', bg: '#EEF3F9', text: '#2B4666', border: '#D5E0EC' },
+    Q: { code: 'Q', label: 'Quarterly', bg: '#EEF3F9', text: '#2B4666', border: '#D5E0EC' },
+    SA: { code: 'SA', label: 'Semi-Annual', bg: '#EEF3F9', text: '#2B4666', border: '#D5E0EC' },
   },
 
   status: {

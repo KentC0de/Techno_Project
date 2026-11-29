@@ -10,13 +10,14 @@ import {
   Alert,
   Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, Feather } from '@expo/vector-icons';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { logActivity } from '../../lib/activityLog';
 import Header from '../../components/Header';
 import PageContainer from '../../components/PageContainer';
+import ArchiveManager from '../../components/ArchiveManager';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { useAction } from '../../hooks/useAction';
 import { colors } from '../../theme';
@@ -217,7 +218,7 @@ export default function SettingsScreen({ navigation }) {
             <View style={styles.cardHeader}>
               <View style={styles.cardHeaderLeft}>
                 <View style={styles.iconBox}>
-                  <Ionicons name="key-outline" size={20} color={colors.primary} />
+                  <Feather name="shield" size={19} color={colors.dark} />
                 </View>
                 <View>
                   <Text style={styles.cardTitle}>Account Security</Text>
@@ -350,7 +351,7 @@ export default function SettingsScreen({ navigation }) {
                 <ActivityIndicator size="small" color={colors.white} />
               ) : (
                 <>
-                  <Ionicons name="lock-closed-outline" size={16} color={colors.white} />
+                  <Feather name="lock" size={15} color={colors.white} />
                   <Text style={styles.saveBtnText}>Update Password</Text>
                 </>
               )}
@@ -361,8 +362,8 @@ export default function SettingsScreen({ navigation }) {
           <View style={[styles.card, isDesktop && styles.cardHalf]}>
             <View style={styles.cardHeader}>
               <View style={styles.cardHeaderLeft}>
-                <View style={[styles.iconBox, { backgroundColor: 'rgba(245, 158, 11, 0.12)' }]}>
-                  <Ionicons name="construct-outline" size={20} color="#F59E0B" />
+                <View style={styles.iconBox}>
+                  <Feather name="tool" size={19} color={colors.dark} />
                 </View>
                 <View>
                   <Text style={styles.cardTitle}>Plant Maintenance Mode</Text>
@@ -457,7 +458,7 @@ export default function SettingsScreen({ navigation }) {
             {/* Last changed info */}
             {settings?.updated_at ? (
               <View style={styles.auditInfoBox}>
-                <Ionicons name="time-outline" size={14} color={colors.textMuted} />
+                <Feather name="clock" size={14} color={colors.textMuted} />
                 <Text style={styles.auditInfoText}>
                   Last modified by {settings.updated_by || 'Admin'} at{' '}
                   {new Date(settings.updated_at).toLocaleString()}
@@ -475,12 +476,30 @@ export default function SettingsScreen({ navigation }) {
                 <ActivityIndicator size="small" color={colors.white} />
               ) : (
                 <>
-                  <Ionicons name="save-outline" size={16} color={colors.white} />
+                  <Feather name="save" size={15} color={colors.white} />
                   <Text style={styles.saveBtnText}>Save Maintenance Settings</Text>
                 </>
               )}
             </TouchableOpacity>
           </View>
+        </View>
+
+        {/* Archive: tasks, overdue tasks, equipment and users in one place */}
+        <View style={[styles.card, { marginTop: 20 }]}>
+          <View style={styles.cardHeader}>
+            <View style={styles.cardHeaderLeft}>
+              <View style={styles.iconBox}>
+                <Feather name="archive" size={19} color={colors.dark} />
+              </View>
+              <View>
+                <Text style={styles.cardTitle}>Archive</Text>
+                <Text style={styles.cardSub}>
+                  Tasks, overdue tasks, equipment and users. Archived items are hidden from everyone until restored.
+                </Text>
+              </View>
+            </View>
+          </View>
+          <ArchiveManager />
         </View>
       </PageContainer>
     </View>
@@ -530,7 +549,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 8,
-    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },

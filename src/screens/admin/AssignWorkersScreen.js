@@ -18,6 +18,7 @@ import PageContainer from '../../components/PageContainer';
 import WorkerGroupBadge from '../../components/WorkerGroupBadge';
 import WorkerMultiSelect from '../../components/WorkerMultiSelect';
 import FrequencyBadge from '../../components/FrequencyBadge';
+import TaskFormModal from '../../components/TaskFormModal';
 import { useWorkerGroups } from '../../hooks/useWorkerGroups';
 import { useWorkers } from '../../hooks/useWorkers';
 import { useAction } from '../../hooks/useAction';
@@ -37,22 +38,14 @@ const COLOR_PRESETS = [
   '#64748B', // Slate
 ];
 
-const DAYS_OF_WEEK = [
-  { day: 1, label: 'Mon' },
-  { day: 2, label: 'Tue' },
-  { day: 3, label: 'Wed' },
-  { day: 4, label: 'Thu' },
-  { day: 5, label: 'Fri' },
-  { day: 6, label: 'Sat' },
-  { day: 7, label: 'Sun' },
-];
-
 function getInitials(name) {
   if (!name) return '??';
   const parts = name.trim().split(/\s+/);
   if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
+
+const WORK_DAYS_MON_SAT = [1, 2, 3, 4, 5, 6];
 
 export default function AssignWorkersScreen({ navigation }) {
   const { user } = useAuth();
@@ -95,10 +88,7 @@ export default function AssignWorkersScreen({ navigation }) {
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formColor, setFormColor] = useState('#2563A6');
-  const [formShiftLabel, setFormShiftLabel] = useState('');
-  const [formShiftStart, setFormShiftStart] = useState('08:00');
-  const [formShiftEnd, setFormShiftEnd] = useState('17:00');
-  const [formWorkDays, setFormWorkDays] = useState([1, 2, 3, 4, 5]);
+  const [addTaskVisible, setAddTaskVisible] = useState(false);
   const [formIsActive, setFormIsActive] = useState(true);
 
   // Add Workers Selected IDs (in multi-select)
@@ -123,10 +113,6 @@ export default function AssignWorkersScreen({ navigation }) {
       setFormName(activeGroup.name || '');
       setFormDesc(activeGroup.description || '');
       setFormColor(activeGroup.color || '#2563A6');
-      setFormShiftLabel(activeGroup.shift_label || '');
-      setFormShiftStart(activeGroup.shift_start ? activeGroup.shift_start.slice(0, 5) : '08:00');
-      setFormShiftEnd(activeGroup.shift_end ? activeGroup.shift_end.slice(0, 5) : '17:00');
-      setFormWorkDays(activeGroup.work_days || [1, 2, 3, 4, 5]);
       setFormIsActive(activeGroup.is_active !== false);
 
       // Pre-populate multi-select with existing members
@@ -142,8 +128,7 @@ export default function AssignWorkersScreen({ navigation }) {
     return groups.filter(
       (g) =>
         (g.name && g.name.toLowerCase().includes(q)) ||
-        (g.description && g.description.toLowerCase().includes(q)) ||
-        (g.shift_label && g.shift_label.toLowerCase().includes(q))
+        (g.description && g.description.toLowerCase().includes(q))
     );
   }, [groups, searchQuery]);
 
@@ -171,18 +156,8 @@ export default function AssignWorkersScreen({ navigation }) {
     setFormName('');
     setFormDesc('');
     setFormColor('#2563A6');
-    setFormShiftLabel('');
-    setFormShiftStart('08:00');
-    setFormShiftEnd('17:00');
-    setFormWorkDays([1, 2, 3, 4, 5]);
     setFormIsActive(true);
     setSelectedAddWorkerIds([]);
-  };
-
-  const toggleWorkDay = (day) => {
-    setFormWorkDays((prev) =>
-      prev.includes(day) ? prev.filter((d) => d !== day).sort() : [...prev, day].sort()
-    );
   };
 
   // Save Group (Insert or Update)
@@ -205,10 +180,7 @@ export default function AssignWorkersScreen({ navigation }) {
       name: formName.trim(),
       description: formDesc.trim() || null,
       color: formColor || '#2563A6',
-      shift_label: formShiftLabel.trim() || null,
-      shift_start: formShiftStart ? `${formShiftStart}:00` : null,
-      shift_end: formShiftEnd ? `${formShiftEnd}:00` : null,
-      work_days: formWorkDays,
+      work_days: WORK_DAYS_MON_SAT, // everyone works Monday to Saturday
       is_active: formIsActive,
     };
 
@@ -460,7 +432,7 @@ export default function AssignWorkersScreen({ navigation }) {
     <View style={styles.screen}>
       <Header
         title="Assign Workers"
-        subtitle="Manage worker groups, team shifts, member allocations and task assignments"
+        subtitle="Manage worker groups, member allocations and task assignments"
         navigation={navigation}
         rightAction={
           <TouchableOpacity
@@ -555,46 +527,6 @@ export default function AssignWorkersScreen({ navigation }) {
                         </Text>
                       ) : null}
 
-                      {/* Shift & Time */}
-                      {g.shift_label && (
-                        <View style={styles.shiftMetaRow}>
-                          <Ionicons name="time-outline" size={12} color={colors.textMuted} />
-                          <Text style={styles.shiftMetaText}>
-                            {g.shift_label}
-                            {g.shift_start && g.shift_end
-                              ? ` (${g.shift_start.slice(0, 5)} - ${g.shift_end.slice(0, 5)})`
-                              : ''}
-                          </Text>
-                        </View>
-                      )}
-
-                      {/* Work days chips */}
-                      {g.work_days && g.work_days.length > 0 && (
-                        <View style={styles.daysRow}>
-                          {DAYS_OF_WEEK.map((d) => {
-                            const isWorkDay = g.work_days.includes(d.day);
-                            return (
-                              <View
-                                key={d.day}
-                                style={[
-                                  styles.dayChip,
-                                  isWorkDay && styles.dayChipActive,
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.dayChipText,
-                                    isWorkDay && styles.dayChipTextActive,
-                                  ]}
-                                >
-                                  {d.label[0]}
-                                </Text>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      )}
-
                       {/* Card Footer: Members & Tasks Count */}
                       <View style={styles.groupCardFooter}>
                         <View style={styles.footerCountItem}>
@@ -639,7 +571,7 @@ export default function AssignWorkersScreen({ navigation }) {
                         {isCreatingNew ? 'Create Worker Group' : `Edit "${activeGroup.name}"`}
                       </Text>
                       <Text style={styles.detailSubtitle}>
-                        Configure group identity, shift hours, and active work days.
+                        Set the group name, description and color. Everyone works Monday to Saturday.
                       </Text>
                     </View>
 
@@ -716,68 +648,6 @@ export default function AssignWorkersScreen({ navigation }) {
                         placeholder="#2563A6"
                         maxLength={7}
                       />
-                    </View>
-                  </View>
-
-                  {/* Shift Label & Times */}
-                  <View style={[styles.formRow, { marginTop: 12 }]}>
-                    <View style={{ flex: 2 }}>
-                      <Text style={styles.formLabel}>Shift Label (Optional)</Text>
-                      <TextInput
-                        style={styles.formInput}
-                        placeholder="e.g. Morning Shift, Night Crew"
-                        value={formShiftLabel}
-                        onChangeText={setFormShiftLabel}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.formLabel}>Start (HH:MM)</Text>
-                      <TextInput
-                        style={styles.formInput}
-                        placeholder="08:00"
-                        value={formShiftStart}
-                        onChangeText={setFormShiftStart}
-                        maxLength={5}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.formLabel}>End (HH:MM)</Text>
-                      <TextInput
-                        style={styles.formInput}
-                        placeholder="17:00"
-                        value={formShiftEnd}
-                        onChangeText={setFormShiftEnd}
-                        maxLength={5}
-                      />
-                    </View>
-                  </View>
-
-                  {/* Work Days Toggle */}
-                  <View style={{ marginTop: 12 }}>
-                    <Text style={styles.formLabel}>Work Days</Text>
-                    <View style={styles.daysToggleRow}>
-                      {DAYS_OF_WEEK.map((d) => {
-                        const isSelected = formWorkDays.includes(d.day);
-                        return (
-                          <TouchableOpacity
-                            key={d.day}
-                            style={[
-                              styles.dayToggleBtn,
-                              isSelected && styles.dayToggleBtnSelected,
-                            ]}
-                            onPress={() => toggleWorkDay(d.day)}
-                          >
-                            <Text
-                              style={[
-                                styles.dayToggleText,
-                                isSelected && styles.dayToggleTextSelected,
-                              ]}
-                            >
-                              {d.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
                     </View>
                   </View>
 
@@ -926,18 +796,32 @@ export default function AssignWorkersScreen({ navigation }) {
                 {/* 3. Tasks Assigned to this Group */}
                 {!isCreatingNew && activeGroup && (
                   <View style={styles.detailCard}>
-                    <Text style={styles.detailTitle}>
-                      Assigned Schedule Rules ({activeGroupRules.length})
-                    </Text>
-                    <Text style={styles.detailSubtitle}>
-                      Tasks scheduled for maintenance by this group.
-                    </Text>
+                    <View style={styles.rulesHeaderRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.detailTitle}>
+                          Assigned Schedule Rules ({activeGroupRules.length})
+                        </Text>
+                        <Text style={styles.detailSubtitle}>
+                          Tasks scheduled for maintenance by this group.
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.addTaskBtn}
+                        onPress={() => setAddTaskVisible(true)}
+                        activeOpacity={0.8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Add new task for this group"
+                      >
+                        <Ionicons name="add" size={16} color={colors.white} />
+                        <Text style={styles.addTaskBtnText}>Add Task</Text>
+                      </TouchableOpacity>
+                    </View>
 
                     {activeGroupRules.length === 0 ? (
                       <View style={styles.emptyMembersBox}>
                         <Ionicons name="calendar-outline" size={24} color={colors.textMuted} />
                         <Text style={styles.emptyMembersText}>
-                          No tasks assigned to this group yet. Select this group when clicking "Add Task" in the Schedule Calendar.
+                          No tasks assigned to this group yet. Use "Add Task" to create one.
                         </Text>
                       </View>
                     ) : (
@@ -953,7 +837,7 @@ export default function AssignWorkersScreen({ navigation }) {
                                 {rule.equipment?.area ? ` • ${rule.equipment.area}` : ''}
                               </Text>
                             </View>
-                            <FrequencyBadge frequency={rule.frequency} />
+                            <FrequencyBadge freq={rule.frequency} />
                           </View>
                         ))}
                         {activeGroupRules.length > 10 && (
@@ -980,12 +864,32 @@ export default function AssignWorkersScreen({ navigation }) {
             )}
           </View>
         </View>
+        <TaskFormModal
+          visible={addTaskVisible}
+          onClose={() => setAddTaskVisible(false)}
+          defaultWorkerGroupId={activeGroup?.id || null}
+          onCreated={() => {
+            queryClient.invalidateQueries({ queryKey: ['schedule_rules'] });
+            queryClient.invalidateQueries({ queryKey: ['schedule_rules_all'] });
+          }}
+        />
       </PageContainer>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  rulesHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  addTaskBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#142D4E',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  addTaskBtnText: { color: colors.white, fontSize: 13, fontWeight: '700' },
   screen: {
     flex: 1,
     backgroundColor: colors.background,

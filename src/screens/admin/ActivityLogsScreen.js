@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
   TextInput,
   ActivityIndicator,
   Platform,
@@ -20,10 +19,27 @@ import {
 import Header from '../../components/Header';
 import PageContainer from '../../components/PageContainer';
 import Pagination from '../../components/Pagination';
+import FilterButton from '../../components/FilterButton';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { colors } from '../../theme';
 
 const PAGE_SIZE = 25;
+
+const ACTIVITY_FILTER_SECTIONS = [
+  {
+    key: 'category',
+    label: 'Activity type',
+    type: 'single',
+    options: [
+      { value: 'ALL', label: 'All activities' },
+      { value: 'task_logs', label: 'Tasks' },
+      { value: 'schedule_rules', label: 'Schedules' },
+      { value: 'equipment', label: 'Equipment' },
+      { value: 'auth', label: 'Auth / Security' },
+      { value: 'profiles', label: 'User roles' },
+    ],
+  },
+];
 
 function formatTimestamp(isoStr) {
   if (!isoStr) return { relative: '', exact: '' };
@@ -42,23 +58,13 @@ function formatTimestamp(isoStr) {
   return { relative, exact };
 }
 
-function getActionColor(action) {
-  if (!action) return { bg: '#F4F4F5', text: '#52525B', border: '#E4E4E7' };
-  if (action.startsWith('auth.')) return { bg: '#EFF6FF', text: '#2563EB', border: '#BFDBFE' };
-  if (action.startsWith('task_logs.')) return { bg: '#ECFDF5', text: '#059669', border: '#A7F3D0' };
-  if (action.startsWith('schedule_rules.')) return { bg: '#F5F3FF', text: '#7C3AED', border: '#DDD6FE' };
-  if (action.startsWith('equipment.')) return { bg: '#FFFBEB', text: '#D97706', border: '#FDE68A' };
-  if (action.startsWith('profiles.')) return { bg: '#FDF2F8', text: '#DB2777', border: '#FBCFE8' };
-  return { bg: '#F4F4F5', text: '#52525B', border: '#E4E4E7' };
-}
-
 function getActionTag(action) {
   if (!action) return 'Activity';
   const parts = action.split('.');
   if (parts.length === 2) {
-    const noun = parts[0].replace('_', ' ');
-    const verb = parts[1];
-    return `${noun}: ${verb}`;
+    const noun = parts[0].replace(/_/g, ' ');
+    const verb = parts[1].replace(/_/g, ' ');
+    return `${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${verb}`;
   }
   return action;
 }
@@ -332,44 +338,8 @@ export default function ActivityLogsScreen({ navigation }) {
           </TouchableOpacity>
         ) : null}
 
-        {/* Filter bar */}
+        {/* Toolbar: search + one Filter button (same pattern as the other screens) */}
         <View style={styles.controlsBar}>
-          {/* Action category pills */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterPills}
-          >
-            {[
-              { id: 'ALL', label: 'All Activities' },
-              { id: 'task_logs', label: 'Tasks' },
-              { id: 'schedule_rules', label: 'Schedules' },
-              { id: 'equipment', label: 'Equipment' },
-              { id: 'auth', label: 'Auth / Security' },
-              { id: 'profiles', label: 'User Roles' },
-            ].map((f) => {
-              const isSelected = actionCategory === f.id;
-              return (
-                <TouchableOpacity
-                  key={f.id}
-                  style={[styles.filterPill, isSelected && styles.filterPillActive]}
-                  onPress={() => setActionCategory(f.id)}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[
-                      styles.filterPillText,
-                      isSelected && styles.filterPillTextActive,
-                    ]}
-                  >
-                    {f.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {/* Search box */}
           <View style={styles.searchBox}>
             <Ionicons name="search" size={16} color={colors.textMuted} />
             <TextInput
@@ -385,6 +355,13 @@ export default function ActivityLogsScreen({ navigation }) {
               </TouchableOpacity>
             ) : null}
           </View>
+          <FilterButton
+            sections={ACTIVITY_FILTER_SECTIONS}
+            value={{ category: actionCategory }}
+            onChange={(next) => setActionCategory(next.category || 'ALL')}
+            resultCount={totalCount}
+            resultLabel="activities"
+          />
         </View>
 
         {/* Logs Table / Cards */}
@@ -406,11 +383,11 @@ export default function ActivityLogsScreen({ navigation }) {
             {/* Header row on desktop */}
             {isDesktop && (
               <View style={styles.tableHeaderRow}>
-                <Text style={[styles.th, { flex: 2 }]}>Timestamp</Text>
+                <Text style={[styles.th, { flex: 2 }]}>Time</Text>
                 <Text style={[styles.th, { flex: 2 }]}>User</Text>
-                <Text style={[styles.th, { flex: 4 }]}>What Happened</Text>
+                <Text style={[styles.th, { flex: 4 }]}>Description</Text>
                 <Text style={[styles.th, { flex: 3 }]}>Location / Device</Text>
-                <Text style={[styles.th, { width: 90, textAlign: 'center' }]}>Action</Text>
+                <Text style={[styles.th, { width: 170 }]}>Action</Text>
                 <Text style={[styles.th, { width: 40 }]}></Text>
               </View>
             )}
@@ -418,7 +395,6 @@ export default function ActivityLogsScreen({ navigation }) {
             {logs.map((item, idx) => {
               const isExpanded = expandedId === item.id;
               const { relative, exact } = formatTimestamp(item.created_at);
-              const tagColors = getActionColor(item.action);
               const summary = resolveSummary(item);
               const location = resolveLocation(item);
               const isPlantLoc = location.includes('>');
@@ -449,23 +425,9 @@ export default function ActivityLogsScreen({ navigation }) {
                       <Text style={styles.userName} numberOfLines={1}>
                         {item.user_name || 'System'}
                       </Text>
-                      <View
-                        style={[
-                          styles.roleBadge,
-                          item.user_role === 'admin' ? styles.roleAdmin : styles.roleWorker,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.roleBadgeText,
-                            item.user_role === 'admin'
-                              ? styles.roleAdminText
-                              : styles.roleWorkerText,
-                          ]}
-                        >
-                          {item.user_role || 'worker'}
-                        </Text>
-                      </View>
+                      <Text style={styles.roleText}>
+                        {item.user_role === 'admin' ? 'Admin' : 'Worker'}
+                      </Text>
                     </View>
 
                     {/* Summary */}
@@ -477,42 +439,29 @@ export default function ActivityLogsScreen({ navigation }) {
 
                     {/* Location Breadcrumb */}
                     <View style={[styles.colLocation, isDesktop && { flex: 3 }]}>
-                      {isPlantLoc ? (
-                        <View style={styles.locChip}>
-                          <Ionicons name="location-outline" size={12} color={colors.primary} />
-                          <Text style={styles.locChipText} numberOfLines={1} ellipsizeMode="tail">
-                            {location}
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={styles.deviceChip}>
-                          <Ionicons
-                            name={location.includes('Mobile') ? 'phone-portrait-outline' : 'laptop-outline'}
-                            size={12}
-                            color={colors.textSecondary}
-                          />
-                          <Text style={styles.deviceChipText} numberOfLines={1}>
-                            {location}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-
-                    {/* Action Tag */}
-                    <View style={[styles.colTag, isDesktop && { width: 90 }]}>
-                      <View
-                        style={[
-                          styles.actionTag,
-                          {
-                            backgroundColor: tagColors.bg,
-                            borderColor: tagColors.border,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.actionTagText, { color: tagColors.text }]}>
-                          {getActionTag(item.action)}
+                      <View style={styles.locRow}>
+                        <Ionicons
+                          name={
+                            isPlantLoc
+                              ? 'location-outline'
+                              : location.includes('Mobile')
+                                ? 'phone-portrait-outline'
+                                : 'desktop-outline'
+                          }
+                          size={14}
+                          color={colors.textMuted}
+                        />
+                        <Text style={styles.locText} numberOfLines={2}>
+                          {location}
                         </Text>
                       </View>
+                    </View>
+
+                    {/* Action (plain text) */}
+                    <View style={[styles.colTag, isDesktop && { width: 170 }]}>
+                      <Text style={styles.actionText} numberOfLines={2}>
+                        {getActionTag(item.action)}
+                      </Text>
                     </View>
 
                     {/* Expand Chevron */}
@@ -660,15 +609,14 @@ const styles = StyleSheet.create({
   controlsBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     backgroundColor: colors.white,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 10,
     marginBottom: 16,
-    flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
+    zIndex: 100,
   },
   filterPills: {
     flexDirection: 'row',
@@ -703,13 +651,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 10,
-    height: 34,
+    height: 40,
     gap: 6,
-    minWidth: 220,
+    flex: 1,
+    minWidth: 0,
   },
   searchInput: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 13,
     color: colors.textDark,
   },
   tableCard: {
@@ -722,18 +671,16 @@ const styles = StyleSheet.create({
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.background,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    backgroundColor: '#F8FAFC',
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
   },
   th: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   logRowWrapper: {
     borderBottomWidth: 1,
@@ -742,61 +689,43 @@ const styles = StyleSheet.create({
   logRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    gap: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 12,
     flexWrap: 'wrap',
+    backgroundColor: colors.white,
   },
   logRowAlt: {
-    backgroundColor: '#FAFAFA',
+    backgroundColor: colors.white,
   },
   logRowExpanded: {
-    backgroundColor: '#F5F7FA',
+    backgroundColor: '#F8FAFC',
   },
   colTimestamp: {
     minWidth: 120,
   },
   timeRelative: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '500',
     color: colors.textDark,
   },
   timeExact: {
-    fontSize: 10,
+    fontSize: 11,
     color: colors.textMuted,
     marginTop: 2,
   },
   colUser: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     minWidth: 130,
   },
   userName: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '500',
     color: colors.textDark,
   },
-  roleBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  roleAdmin: {
-    backgroundColor: 'rgba(14, 165, 233, 0.12)',
-  },
-  roleWorker: {
-    backgroundColor: '#F4F4F5',
-  },
-  roleBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  roleAdminText: {
-    color: colors.primaryDark,
-  },
-  roleWorkerText: {
-    color: '#52525B',
+  roleText: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 2,
   },
   colSummary: {
     minWidth: 200,
@@ -804,57 +733,32 @@ const styles = StyleSheet.create({
   },
   summaryText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '400',
     color: colors.textDark,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   colLocation: {
     minWidth: 160,
+    overflow: 'hidden',
   },
-  locChip: {
+  locRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(14, 165, 233, 0.08)',
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
+    alignItems: 'flex-start',
+    gap: 6,
   },
-  locChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.primaryDark,
-  },
-  deviceChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#F4F4F5',
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
-  },
-  deviceChipText: {
-    fontSize: 11,
-    fontWeight: '500',
+  locText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
     color: colors.textSecondary,
   },
   colTag: {
-    alignItems: 'center',
+    flexShrink: 0,
   },
-  actionTag: {
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    alignItems: 'center',
-  },
-  actionTagText: {
-    fontSize: 10,
-    fontWeight: '800',
-    textTransform: 'capitalize',
+  actionText: {
+    fontSize: 13,
+    fontWeight: '400',
+    color: colors.textDark,
   },
   colChevron: {
     alignItems: 'center',
@@ -903,9 +807,11 @@ const styles = StyleSheet.create({
     color: colors.textDark,
   },
   paginationRow: {
+    borderWidth: 0,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    paddingHorizontal: 14,
+    borderRadius: 0,
+    paddingHorizontal: 16,
   },
   centerBox: {
     padding: 40,

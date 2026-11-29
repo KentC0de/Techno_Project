@@ -143,6 +143,23 @@ export default function TodayScreen({ navigation, route }) {
     [groupReports]
   );
 
+  // Diagnostics only: how many tasks the database holds for my group, before any hiding.
+  // If this is higher than "Raw Rules returned", the tasks exist but are hidden
+  // (equipment inactive/archived, or the database blocks the worker from reading them).
+  const { data: groupRuleProbe } = useQuery({
+    queryKey: ['worker_group_rule_probe', myGroupId],
+    queryFn: async () => {
+      if (!isConfigured || !supabase) return null;
+      const { count, error: probeErr } = await supabase
+        .from('schedule_rules')
+        .select('id', { count: 'exact', head: true })
+        .eq('worker_group_id', myGroupId);
+      return probeErr ? `error: ${probeErr.message}` : count;
+    },
+    enabled: !!myGroupId,
+    staleTime: 15 * 1000,
+  });
+
   const loading = rulesLoading || logsLoading;
   const error = rulesError?.message || logsError?.message || null;
 
@@ -217,19 +234,22 @@ export default function TodayScreen({ navigation, route }) {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
+        refetchWorkerGroups();
         refetchRules();
         refetchLogs();
       }
     });
     return () => subscription.remove();
-  }, [refetchRules, refetchLogs]);
+  }, [refetchRules, refetchLogs, refetchWorkerGroups]);
 
   // Refetch on screen focus
   useFocusEffect(
     useCallback(() => {
+      // Also reload the group membership, so a worker the admin just added sees the tasks right away
+      refetchWorkerGroups();
       refetchRules();
       refetchLogs();
-    }, [refetchRules, refetchLogs])
+    }, [refetchRules, refetchLogs, refetchWorkerGroups])
   );
 
   // Apply user selection (system / area) to raw rules
@@ -257,7 +277,7 @@ export default function TodayScreen({ navigation, route }) {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([refetchRules(), refetchLogs()]);
+    await Promise.all([refetchWorkerGroups(), refetchRules(), refetchLogs()]);
     setRefreshing(false);
   };
 
@@ -1064,6 +1084,10 @@ export default function TodayScreen({ navigation, route }) {
                 <Text style={styles.diagItem}>
                   <Text style={styles.diagLabel}>Worker Group: </Text>
                   {myGroup?.name ? `${myGroup.name} (${myGroupId})` : myGroupId || 'none (not in worker_group_members)'}
+                </Text>
+                <Text style={styles.diagItem}>
+                  <Text style={styles.diagLabel}>Tasks in my group (database): </Text>
+                  {groupRuleProbe === undefined || groupRuleProbe === null ? '...' : String(groupRuleProbe)}
                 </Text>
                 <Text style={styles.diagItem}>
                   <Text style={styles.diagLabel}>Raw Rules returned: </Text>

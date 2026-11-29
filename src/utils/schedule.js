@@ -264,9 +264,12 @@ export function buildDueTasks(rules, logs, rangeStart, rangeEnd) {
 
   for (const rule of rules || []) {
     const dueDates = expandRuleDueDates(rule, rangeStart, rangeEnd);
+    // Single overdue dates archived from Settings > Archive (rule.archived_dates)
+    const archivedDates = Array.isArray(rule.archived_dates) ? rule.archived_dates : null;
     for (const dueDate of dueDates) {
       const key = `${rule.id}_${dueDate}`;
       const log = logMap.get(key) || null;
+      if (!log && archivedDates && archivedDates.includes(dueDate)) continue;
       const status = log ? log.status : 'pending';
       const isOverdue = status === 'pending' && dueDate < todayStr;
 

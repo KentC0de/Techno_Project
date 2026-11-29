@@ -8,6 +8,8 @@ import { supabase, isConfigured } from './supabase';
 import { getAuthRedirectUrl } from './authRedirect';
 import {
   formatDate,
+  addDays,
+  buildDueTasks,
   expandRuleDueDates,
 } from '../utils/schedule';
 import {
@@ -341,7 +343,9 @@ export async function fetchEquipment(groupIdOrOptions = null) {
     }
     const { data, error } = await query;
     if (error) throw error;
-    return data || [];
+    const rows = data || [];
+    // Archived equipment is hidden unless the caller asks for everything (activeOnly: false)
+    return activeOnly ? rows.filter((e) => !e.is_archived) : rows;
   } else {
     throw new Error('Supabase is not configured.');
   }
@@ -366,13 +370,7 @@ export async function fetchScheduleRules(filter = null) {
           *,
           worker_group:worker_groups(*),
           equipment:equipment(
-            id,
-            group_id,
-            name,
-            area,
-            unit_count,
-            default_freq,
-            is_active,
+            *,
             group:groups(
               id,
               category_id,
@@ -411,7 +409,10 @@ export async function fetchScheduleRules(filter = null) {
     }
 
     // Filter in JS for active equipment and optional category/area
-    let filtered = allRules.filter((r) => r.equipment && r.equipment.is_active !== false);
+    // Archived tasks and archived equipment are hidden everywhere
+    let filtered = allRules.filter(
+      (r) => r.equipment && r.equipment.is_active !== false && !r.equipment.is_archived && !r.is_archived
+    );
 
     if (categoryId) {
       filtered = filtered.filter(
@@ -423,10 +424,140 @@ export async function fetchScheduleRules(filter = null) {
       filtered = filtered.filter((r) => r.equipment?.area === area);
     }
 
+    // Attach single overdue dates that were archived, so every screen skips them
+    const archivedOcc = await fetchArchivedOccurrences();
+    if (archivedOcc.length > 0) {
+      const byRule = new Map();
+      archivedOcc.forEach((o) => {
+        if (!byRule.has(o.rule_id)) byRule.set(o.rule_id, []);
+        byRule.get(o.rule_id).push(o.due_date);
+      });
+      filtered = filtered.map((r) => (byRule.has(r.id) ? { ...r, archived_dates: byRule.get(r.id) } : r));
+    }
+
     return filtered;
   } else {
     // If Supabase was expected, throw an explicit error rather than silently showing mock data
     throw new Error('Supabase is not configured. Check EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in .env.');
+  }
+}
+
+// ---------- Archive (tasks, overdue tasks, equipment) ----------
+// Archived overdue dates live in public.archived_occurrences (see docs/archive_migration_v2.sql).
+// If that table does not exist yet, this returns an empty list instead of breaking the app.
+export async function fetchArchivedOccurrences() {
+  if (!isConfigured) return [];
+  const { data, error } = await supabase
+    .from('archived_occurrences')
+    .select('rule_id, due_date');
+  if (error) return [];
+  return data || [];
+}
+
+const ARCHIVE_RULE_SELECT = `
+  *,
+  worker_group:worker_groups(id, name, color),
+  equipment:equipment(*, group:groups(id, category_id, item_no, name, category:categories(id, code, name, sort_order)))
+`;
+
+// Everything currently archived, in three lists.
+export async function fetchArchive() {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+
+  const [rulesRes, eqRes, occRes] = await Promise.all([
+    supabase.from('schedule_rules').select(ARCHIVE_RULE_SELECT).eq('is_archived', true),
+    supabase
+      .from('equipment')
+      .select('*, group:groups(id, category_id, item_no, name, category:categories(id, code, name, sort_order))')
+      .eq('is_archived', true),
+    supabase
+      .from('archived_occurrences')
+      .select(`rule_id, due_date, archived_at, rule:schedule_rules(${ARCHIVE_RULE_SELECT})`),
+  ]);
+  if (rulesRes.error) throw rulesRes.error;
+  if (eqRes.error) throw eqRes.error;
+  // A missing archived_occurrences table just means no archived overdue dates yet
+  const occ = occRes.error ? [] : occRes.data || [];
+
+  return {
+    tasks: rulesRes.data || [],
+    equipment: eqRes.data || [],
+    overdue: occ.filter((o) => o.rule),
+    overdueTableMissing: !!occRes.error,
+  };
+}
+
+// Overdue (past due, no log) task dates of the last `days` days that can still be archived.
+export async function fetchOverdueToArchive(days = 30) {
+  const today = new Date();
+  const start = formatDate(addDays(today, -days));
+  const end = formatDate(addDays(today, -1));
+  const [rules, logs] = await Promise.all([fetchScheduleRules(), fetchTaskLogs(start, end)]);
+  return buildDueTasks(rules, logs, start, end).filter((t) => t.isOverdue);
+}
+
+export async function setScheduleRulesArchived(ids, archived) {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+  if (!ids || ids.length === 0) return;
+  const { error } = await supabase
+    .from('schedule_rules')
+    .update({ is_archived: !!archived, archived_at: archived ? new Date().toISOString() : null })
+    .in('id', ids);
+  if (error) throw error;
+}
+
+export async function setEquipmentArchived(ids, archived) {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+  if (!ids || ids.length === 0) return;
+  const { error } = await supabase
+    .from('equipment')
+    .update({ is_archived: !!archived, archived_at: archived ? new Date().toISOString() : null })
+    .in('id', ids);
+  if (error) throw error;
+}
+
+// items: [{ rule_id, due_date }]
+export async function setOccurrencesArchived(items, archived) {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+  if (!items || items.length === 0) return;
+  if (archived) {
+    const { data: auth } = await supabase.auth.getUser();
+    const rows = items.map((i) => ({
+      rule_id: i.rule_id,
+      due_date: i.due_date,
+      archived_by: auth?.user?.id || null,
+    }));
+    const { error } = await supabase
+      .from('archived_occurrences')
+      .upsert(rows, { onConflict: 'rule_id,due_date' });
+    if (error) throw error;
+  } else {
+    for (const i of items) {
+      const { error } = await supabase
+        .from('archived_occurrences')
+        .delete()
+        .eq('rule_id', i.rule_id)
+        .eq('due_date', i.due_date);
+      if (error) throw error;
+    }
+  }
+}
+
+// Archive / restore worker accounts (archived = status 'disabled'; they cannot log in).
+export async function setUsersArchived(ids, archived) {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+  for (const id of ids || []) {
+    const { error } = await supabase.rpc('admin_set_user_status', {
+      target: id,
+      new_status: archived ? 'disabled' : 'active',
+      reason: null,
+    });
+    if (error) {
+      if (error.message?.includes('function') || error.code === '42883') {
+        throw new Error('Run the settings SQL in Supabase to enable account management.');
+      }
+      throw error;
+    }
   }
 }
 
@@ -451,6 +582,18 @@ export async function createScheduleRule(rule) {
     await setStored(STORAGE_KEYS.RULES, rules);
     return newRule;
   }
+}
+
+export async function setScheduleRuleArchived(id, archived) {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase
+    .from('schedule_rules')
+    .update({ is_archived: !!archived, archived_at: archived ? new Date().toISOString() : null })
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
 }
 
 export async function updateScheduleRule(id, updates) {
@@ -759,7 +902,7 @@ export async function fetchReportDetailData({ groupId, date, reportId = null }) 
   const [rulesRes, wgRes, reportRes] = await Promise.all([
     supabase
       .from('schedule_rules')
-      .select('id, frequency, start_date, end_date, weekday, notes, equipment_id, worker_group_id')
+      .select('id, frequency, start_date, end_date, weekday, notes, equipment_id, worker_group_id, is_archived')
       .eq('worker_group_id', resolvedGroupId),
     supabase
       .from('worker_groups')
@@ -819,7 +962,7 @@ export async function fetchReportDetailData({ groupId, date, reportId = null }) 
   ];
 
   const [equipments, profiles] = await Promise.all([
-    fetchInChunks('equipment', 'id, name, area, unit_count, group_id, is_active', 'id', equipmentIds),
+    fetchInChunks('equipment', 'id, name, area, unit_count, group_id, is_active, is_archived', 'id', equipmentIds),
     fetchInChunks('profiles', 'id, full_name', 'id', personIds),
   ]);
 
@@ -835,7 +978,16 @@ export async function fetchReportDetailData({ groupId, date, reportId = null }) 
   const profilesMap = new Map(profiles.map((p) => [p.id, p.full_name]));
   const logByRuleId = new Map(logs.map((l) => [l.rule_id, l]));
 
-  const tasks = dueRules.map((rule) => {
+  const archivedToday = new Set(
+    (await fetchArchivedOccurrences()).filter((o) => o.due_date === resolvedDate).map((o) => o.rule_id)
+  );
+
+  const tasks = dueRules.filter((rule) => {
+    // Archived tasks / equipment / overdue dates are hidden, unless a log already exists for that day
+    if (logByRuleId.get(rule.id)) return true;
+    if (rule.is_archived || archivedToday.has(rule.id)) return false;
+    return !eqMap.get(rule.equipment_id)?.is_archived;
+  }).map((rule) => {
     const equipment = rule.equipment_id ? eqMap.get(rule.equipment_id) || null : null;
     const group = equipment?.group_id ? grpMap.get(equipment.group_id) || null : null;
     const category = group?.category_id ? catMap.get(group.category_id) || null : null;

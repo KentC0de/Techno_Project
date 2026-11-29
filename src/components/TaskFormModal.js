@@ -124,6 +124,7 @@ export default function TaskFormModal({
   visible,
   onClose,
   initialStartDate = null,
+  defaultWorkerGroupId = null,
   onCreated = null,
 }) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -165,6 +166,11 @@ export default function TaskFormModal({
       }
     }
   }, [visible, initialStartDate]);
+
+  // Pre-select the worker group when the modal is opened from a group's page
+  useEffect(() => {
+    if (visible && defaultWorkerGroupId) setSelectedWorkerGroupId(defaultWorkerGroupId);
+  }, [visible, defaultWorkerGroupId]);
 
   // 1. Categories Query
   const { data: categories = [], isLoading: loadingCategories } = useQuery({
@@ -803,7 +809,7 @@ export default function TaskFormModal({
                   >
                     <Text style={styles.actionLinkText}>Select All</Text>
                   </TouchableOpacity>
-                  <Text style={{ color: '#3F3F46', fontSize: 13 }}>|</Text>
+                  <Text style={{ color: '#CBD5E1', fontSize: 13 }}>|</Text>
                   <TouchableOpacity
                     style={styles.actionBtn}
                     onPress={clearAllFiltered}
@@ -913,7 +919,7 @@ export default function TaskFormModal({
                       setAllowUnassigned(val);
                       if (val) setSelectedWorkerGroupId(null);
                     }}
-                    trackColor={{ false: '#26262B', true: colors.primary }}
+                    trackColor={{ false: colors.border, true: colors.primary }}
                     thumbColor={colors.white}
                   />
                 </View>
@@ -952,7 +958,7 @@ export default function TaskFormModal({
             {/* Warnings Box */}
             {warnings.length > 0 && (
               <View style={styles.warningBox}>
-                <Ionicons name="warning-outline" size={16} color="#FBBF24" />
+                <Ionicons name="warning-outline" size={16} color="#B45309" />
                 <View style={{ flex: 1, gap: 2 }}>
                   {warnings.map((warn, i) => (
                     <Text key={i} style={styles.warningText}>
@@ -966,7 +972,7 @@ export default function TaskFormModal({
             {/* Validation Error Line */}
             {validationError && (
               <View style={styles.errorBox}>
-                <Ionicons name="alert-circle" size={15} color="#F87171" />
+                <Ionicons name="alert-circle" size={15} color="#DC2626" />
                 <Text style={styles.errorText}>{validationError}</Text>
               </View>
             )}
@@ -1025,15 +1031,15 @@ export default function TaskFormModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(20, 45, 78, 0.40)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 12,
   },
   modalCard: {
-    backgroundColor: '#0F0F12',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#26262B',
+    borderColor: colors.border,
     borderRadius: 14,
     flexDirection: 'column',
     overflow: 'hidden',
@@ -1045,23 +1051,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1F1F24',
+    borderBottomColor: colors.borderLight,
   },
   titleText: {
     fontSize: 20,
     fontWeight: '600',
-    color: colors.white,
+    color: colors.dark,
     letterSpacing: -0.2,
   },
   subtitleText: {
     fontSize: 13,
-    color: '#A1A1AA',
+    color: colors.textSecondary,
     marginTop: 2,
   },
   closeBtn: {
     padding: 6,
     borderRadius: 6,
-    backgroundColor: '#18181B',
+    backgroundColor: colors.background,
   },
   bodyScroll: {
     flex: 1,
@@ -1095,7 +1101,7 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#D4D4D8',
+    color: colors.textPrimary,
     letterSpacing: 0.3,
   },
   wrappingChipRow: {
@@ -1108,24 +1114,24 @@ const styles = StyleSheet.create({
     height: 32,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: '#18181B',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
   chipActive: {
-    backgroundColor: '#1C5089',
+    backgroundColor: colors.primaryVeryLight,
     borderColor: colors.primary,
   },
   chipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#D4D4D8',
+    color: colors.textSecondary,
     textAlign: 'center',
   },
   chipTextActive: {
-    color: colors.white,
+    color: colors.primaryDark,
     fontWeight: '700',
   },
   weekdayRow: {
@@ -1141,29 +1147,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 8,
-    backgroundColor: '#18181B',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
   },
   weekdayChipActive: {
-    backgroundColor: '#1C5089',
+    backgroundColor: colors.primaryVeryLight,
     borderColor: colors.primary,
   },
   weekdayText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#A1A1AA',
+    color: colors.textSecondary,
   },
   weekdayTextActive: {
-    color: colors.white,
+    color: colors.primaryDark,
     fontWeight: '700',
   },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#15151A',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     height: 38,
@@ -1171,9 +1177,9 @@ const styles = StyleSheet.create({
   searchInputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#15151A',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 10,
     height: 36,
@@ -1184,21 +1190,21 @@ const styles = StyleSheet.create({
   textInput: {
     flex: 1,
     height: '100%',
-    color: colors.white,
+    color: colors.dark,
     fontSize: 13,
   },
   notesInput: {
     height: 60,
     textAlignVertical: 'top',
     paddingVertical: 8,
-    backgroundColor: '#15151A',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
   },
   badgeCount: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.primaryVeryLight,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 5,
@@ -1206,7 +1212,7 @@ const styles = StyleSheet.create({
   badgeCountText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.primary,
+    color: colors.primaryDark,
   },
   actionBtn: {
     height: 28,
@@ -1223,21 +1229,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: 14,
-    backgroundColor: '#15151A',
+    backgroundColor: colors.background,
     borderRadius: 8,
     justifyContent: 'center',
   },
   equipmentEmpty: {
     padding: 14,
-    backgroundColor: '#15151A',
+    backgroundColor: colors.background,
     borderRadius: 8,
     alignItems: 'center',
   },
   equipmentListContainer: {
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     borderRadius: 8,
-    backgroundColor: '#121216',
+    backgroundColor: colors.white,
     maxHeight: 180,
     overflow: 'hidden',
   },
@@ -1252,80 +1258,80 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     minHeight: 46,
     borderBottomWidth: 1,
-    borderBottomColor: '#1A1A20',
+    borderBottomColor: colors.borderLight,
   },
   equipmentItemRowChecked: {
-    backgroundColor: 'rgba(14, 165, 233, 0.08)',
+    backgroundColor: colors.primaryVeryLight,
   },
   equipmentItemName: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#D4D4D8',
+    color: colors.textPrimary,
   },
   equipmentItemNameChecked: {
-    color: colors.white,
+    color: colors.primaryDark,
     fontWeight: '700',
   },
   equipmentItemSub: {
     fontSize: 11,
-    color: '#71717A',
+    color: colors.textMuted,
     marginTop: 1,
   },
   switchLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#A1A1AA',
+    color: colors.textSecondary,
   },
   unassignedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#18181B',
+    backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   unassignedBannerText: {
     fontSize: 12,
-    color: '#A1A1AA',
+    color: colors.textSecondary,
     flex: 1,
   },
   warningBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    backgroundColor: colors.warningLight,
     borderWidth: 1,
-    borderColor: '#F59E0B',
+    borderColor: '#F4C542',
     borderRadius: 8,
     padding: 10,
   },
   warningText: {
     fontSize: 12,
-    color: '#FDE68A',
+    color: '#92400E',
     lineHeight: 16,
   },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(220, 38, 38, 0.12)',
+    backgroundColor: colors.dangerLight,
     borderWidth: 1,
-    borderColor: '#DC2626',
+    borderColor: '#F87171',
     borderRadius: 8,
     padding: 8,
   },
   errorText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#F87171',
+    color: '#B91C1C',
     flex: 1,
   },
   emptyText: {
     fontSize: 12,
-    color: '#71717A',
+    color: colors.textMuted,
   },
   footerRow: {
     flexDirection: 'row',
@@ -1334,8 +1340,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: '#1F1F24',
-    backgroundColor: '#0F0F12',
+    borderTopColor: colors.borderLight,
+    backgroundColor: colors.white,
     flexWrap: 'wrap',
     gap: 8,
   },
@@ -1350,7 +1356,7 @@ const styles = StyleSheet.create({
   },
   hintText: {
     fontSize: 12,
-    color: '#94A3B8',
+    color: colors.textSecondary,
     fontWeight: '500',
   },
   footerButtonsGroup: {
@@ -1362,9 +1368,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     height: 38,
     borderRadius: 8,
-    backgroundColor: '#18181B',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     minWidth: 100,
@@ -1372,7 +1378,7 @@ const styles = StyleSheet.create({
   cancelBtnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#D4D4D8',
+    color: colors.textSecondary,
   },
   submitBtn: {
     flexDirection: 'row',
@@ -1401,9 +1407,9 @@ const styles = StyleSheet.create({
   },
   selectTrigger: {
     height: 38,
-    backgroundColor: '#15151A',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     flexDirection: 'row',
@@ -1415,17 +1421,17 @@ const styles = StyleSheet.create({
   },
   selectTriggerText: {
     fontSize: 13,
-    color: colors.white,
+    color: colors.dark,
     fontWeight: '600',
   },
   selectTriggerPlaceholder: {
-    color: '#52525B',
+    color: colors.textMuted,
   },
   selectDropdown: {
     marginTop: 4,
-    backgroundColor: '#18181B',
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: colors.border,
     borderRadius: 8,
     maxHeight: 180,
     overflow: 'hidden',
@@ -1440,18 +1446,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: '#222226',
+    borderBottomColor: colors.borderLight,
   },
   selectOptionRowSelected: {
-    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+    backgroundColor: colors.primaryVeryLight,
   },
   selectOptionText: {
     fontSize: 12,
-    color: '#D4D4D8',
+    color: colors.textPrimary,
     fontWeight: '500',
   },
   selectOptionTextSelected: {
-    color: colors.primary,
+    color: colors.primaryDark,
     fontWeight: '700',
   },
 });

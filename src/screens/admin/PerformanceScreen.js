@@ -29,8 +29,6 @@ import { computeTaskCounts } from '../../utils/taskStatus';
 import Header from '../../components/Header';
 import PageContainer from '../../components/PageContainer';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
-import StatusBadge from '../../components/StatusBadge';
-import FrequencyBadge from '../../components/FrequencyBadge';
 import ExportScheduleModal from '../../components/ExportScheduleModal';
 import { useSystemFilter } from '../../context/SystemFilterContext';
 import { colors, layout } from '../../theme';
@@ -131,12 +129,20 @@ export default function PerformanceScreen({ navigation }) {
     };
   });
 
-  // Overdue and Issue tasks lists
-  const issueTasks = tasks.filter((t) => t.status === 'issue');
-  const overdueTasks = tasks.filter((t) => t.isOverdue);
-
   const weekNum = getWorkWeekNumber(currentDateStr);
   const monthInfo = getMonthRange(currentDateStr);
+  const fmtShort = (str) => parseDate(str).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const periodLabel =
+    periodType === 'month'
+      ? `${monthInfo.monthName} ${monthInfo.year}`
+      : `WW ${weekNum} · ${fmtShort(rangeStart)} - ${fmtShort(rangeEnd)}`;
+
+  const shiftPeriod = (dir) => {
+    const d = parseDate(currentDateStr);
+    if (periodType === 'month') d.setMonth(d.getMonth() + dir, 1);
+    else d.setDate(d.getDate() + dir * 7);
+    setCurrentDateStr(formatDate(d));
+  };
 
   return (
     <View style={styles.screen}>
@@ -159,24 +165,34 @@ export default function PerformanceScreen({ navigation }) {
       />
 
       <PageContainer>
-        {/* Period Selector Bar */}
+        {/* Period selector: one row — Week/Month toggle, previous / next, range label */}
         <View style={styles.periodBar}>
           <View style={styles.periodToggle}>
             <TouchableOpacity
               style={[styles.toggleBtn, periodType === 'week' && styles.toggleBtnActive]}
               onPress={() => setPeriodType('week')}
+              activeOpacity={0.8}
             >
-              <Text style={[styles.toggleText, periodType === 'week' && styles.toggleTextActive]}>
-                Work Week No. {weekNum}
-              </Text>
+              <Text style={[styles.toggleText, periodType === 'week' && styles.toggleTextActive]}>Week</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.toggleBtn, periodType === 'month' && styles.toggleBtnActive]}
               onPress={() => setPeriodType('month')}
+              activeOpacity={0.8}
             >
-              <Text style={[styles.toggleText, periodType === 'month' && styles.toggleTextActive]}>
-                {monthInfo.monthName} {monthInfo.year}
-              </Text>
+              <Text style={[styles.toggleText, periodType === 'month' && styles.toggleTextActive]}>Month</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.periodNav}>
+            <TouchableOpacity style={styles.navBtn} onPress={() => shiftPeriod(-1)} activeOpacity={0.7} accessibilityLabel="Previous period">
+              <Ionicons name="chevron-back" size={18} color={colors.dark} />
+            </TouchableOpacity>
+            <Text style={styles.periodLabel}>{periodLabel}</Text>
+            <TouchableOpacity style={styles.navBtn} onPress={() => shiftPeriod(1)} activeOpacity={0.7} accessibilityLabel="Next period">
+              <Ionicons name="chevron-forward" size={18} color={colors.dark} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.todayBtn} onPress={() => setCurrentDateStr(formatDate(new Date()))} activeOpacity={0.7}>
+              <Text style={styles.todayBtnText}>Today</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -189,42 +205,13 @@ export default function PerformanceScreen({ navigation }) {
             <View style={styles.metricsGrid}>
               {/* Highlight Performance % */}
               <View style={[styles.metricCard, styles.metricCardPrimary]}>
-                <Text style={styles.primaryMetricLabel}>% PERFORMANCE TO SCHEDULE</Text>
+                <Text style={styles.primaryMetricLabel}>% PERFORMANCE TO SCHEDULE · {periodLabel}</Text>
                 <Text style={styles.primaryMetricVal}>{overallPerf.rate}%</Text>
                 <Text style={styles.primaryMetricSub}>
                   {overallPerf.done} of {overallPerf.total} tasks completed
                 </Text>
               </View>
 
-              <View style={styles.metricCard}>
-                <Ionicons name="checkmark-done-outline" size={24} color={colors.primary} />
-                <Text style={styles.metricVal}>{overallPerf.completed + overallPerf.issue}</Text>
-                <Text style={styles.metricLabel}>Completed, not yet reported</Text>
-              </View>
-
-              <View style={styles.metricCard}>
-                <Ionicons name="time" size={24} color="#1C5089" />
-                <Text style={styles.metricVal}>{overallPerf.waiting}</Text>
-                <Text style={styles.metricLabel}>Waiting for review</Text>
-              </View>
-
-              <View style={styles.metricCard}>
-                <Ionicons name="close-circle" size={24} color="#DC2626" />
-                <Text style={styles.metricVal}>{overallPerf.returned}</Text>
-                <Text style={styles.metricLabel}>Returned</Text>
-              </View>
-
-              <View style={styles.metricCard}>
-                <Ionicons name="alert-circle" size={24} color="#D97706" />
-                <Text style={styles.metricVal}>{issueTasks.length}</Text>
-                <Text style={styles.metricLabel}>Issues Reported</Text>
-              </View>
-
-              <View style={styles.metricCard}>
-                <Ionicons name="time" size={24} color={colors.warning} />
-                <Text style={styles.metricVal}>{overdueTasks.length}</Text>
-                <Text style={styles.metricLabel}>Overdue Tasks</Text>
-              </View>
             </View>
 
             {/* Simple Bar Chart for Week Performance */}
@@ -320,58 +307,6 @@ export default function PerformanceScreen({ navigation }) {
               </View>
             </View>
 
-            {/* Issues Log List */}
-            {issueTasks.length > 0 && (
-              <View style={styles.listSection}>
-                <View style={styles.listSectionHeader}>
-                  <Ionicons name="warning" size={20} color={colors.danger} />
-                  <Text style={[styles.listSectionTitle, { color: colors.danger }]}>
-                    Active Issues Reported ({issueTasks.length})
-                  </Text>
-                </View>
-
-                {issueTasks.map((t) => (
-                  <View key={`issue-${t.id}`} style={styles.issueCard}>
-                    <View style={styles.issueTopRow}>
-                      <Text style={styles.issueEqName}>{t.equipment?.name}</Text>
-                      <StatusBadge status="issue" />
-                    </View>
-                    <Text style={styles.issueSub}>
-                      {t.category?.code}. {t.category?.name} • Due: {t.due_date}
-                    </Text>
-                    {t.log?.notes ? (
-                      <View style={styles.issueNoteBox}>
-                        <Text style={styles.issueNoteText}>Issue: {t.log.notes}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            )}
-
-            {/* Overdue Tasks List */}
-            {overdueTasks.length > 0 && (
-              <View style={styles.listSection}>
-                <View style={styles.listSectionHeader}>
-                  <Ionicons name="time" size={20} color={colors.warning} />
-                  <Text style={styles.listSectionTitle}>
-                    Overdue Tasks Requiring Attention ({overdueTasks.length})
-                  </Text>
-                </View>
-
-                {overdueTasks.map((t) => (
-                  <View key={`overdue-${t.id}`} style={styles.overdueItemCard}>
-                    <View style={styles.issueTopRow}>
-                      <Text style={styles.issueEqName}>{t.equipment?.name}</Text>
-                      <FrequencyBadge freq={t.frequency} size="small" />
-                    </View>
-                    <Text style={styles.issueSub}>
-                      Due Date: {t.due_date} • {t.category?.name}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
           </>
         )}
 
@@ -412,33 +347,47 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   periodBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
     marginBottom: 16,
   },
   periodToggle: {
     flexDirection: 'row',
     backgroundColor: colors.white,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 4,
+    padding: 3,
   },
-  toggleBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+  toggleBtn: { paddingHorizontal: 18, paddingVertical: 7, borderRadius: 8 },
+  toggleBtnActive: { backgroundColor: '#142D4E' },
+  toggleText: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
+  toggleTextActive: { color: colors.white },
+  periodNav: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  navBtn: {
+    width: 34,
+    height: 34,
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  toggleBtnActive: {
-    backgroundColor: colors.dark,
+  periodLabel: { fontSize: 14, fontWeight: '700', color: colors.dark, minWidth: 170, textAlign: 'center' },
+  todayBtn: {
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    justifyContent: 'center',
   },
-  toggleText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textSecondary,
-  },
-  toggleTextActive: {
-    color: colors.white,
-  },
+  todayBtnText: { fontSize: 13, fontWeight: '700', color: colors.primary },
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -449,7 +398,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 140,
     backgroundColor: colors.white,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 16,
     borderWidth: 1,
     borderColor: colors.border,
@@ -458,8 +407,8 @@ const styles = StyleSheet.create({
   },
   metricCardPrimary: {
     minWidth: '100%',
-    backgroundColor: colors.dark,
-    borderColor: colors.dark,
+    backgroundColor: '#142D4E',
+    borderColor: '#142D4E',
     paddingVertical: 20,
   },
   primaryMetricLabel: {
@@ -494,7 +443,7 @@ const styles = StyleSheet.create({
   },
   chartCard: {
     backgroundColor: colors.white,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 16,
     borderWidth: 1,
     borderColor: colors.border,
@@ -551,7 +500,7 @@ const styles = StyleSheet.create({
   },
   tableCard: {
     backgroundColor: colors.white,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 16,
@@ -571,7 +520,7 @@ const styles = StyleSheet.create({
   },
   tableHeaderRow: {
     flexDirection: 'row',
-    backgroundColor: colors.dark,
+    backgroundColor: '#142D4E',
     paddingVertical: 10,
     paddingHorizontal: 12,
   },
@@ -636,7 +585,7 @@ const styles = StyleSheet.create({
   },
   listSection: {
     backgroundColor: colors.white,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 16,

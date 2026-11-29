@@ -7,7 +7,6 @@ import {
   TextInput,
   StyleSheet,
   ActivityIndicator,
-  Modal,
   Switch,
   Alert,
   Platform,
@@ -25,6 +24,10 @@ import {
 import Header from '../../components/Header';
 import PageContainer from '../../components/PageContainer';
 import FrequencyBadge from '../../components/FrequencyBadge';
+import Pagination from '../../components/Pagination';
+import FloatingModal from '../../components/FloatingModal';
+import FilterButton from '../../components/FilterButton';
+import GroupPicker from '../../components/GroupPicker';
 import { useSystemFilter } from '../../context/SystemFilterContext';
 import { useAction } from '../../hooks/useAction';
 import { colors, layout } from '../../theme';
@@ -46,6 +49,10 @@ export default function ManageEquipmentScreen({ navigation }) {
   const { selectedSystem, setSelectedSystem, systemOptions } = useSystemFilter();
   const runAction = useAction();
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [areaFilter, setAreaFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('active'); // active | off | all
   const [showDedupeBanner, setShowDedupeBanner] = useState(true);
   const [expandDuplicates, setExpandDuplicates] = useState(false);
 
@@ -57,7 +64,6 @@ export default function ManageEquipmentScreen({ navigation }) {
   const [eqArea, setEqArea] = useState('None');
   const [eqUnitCount, setEqUnitCount] = useState('1');
   const [eqDefaultFreq, setEqDefaultFreq] = useState(['d']);
-  const [eqIsActive, setEqIsActive] = useState(true);
 
   // Group Modal (Add)
   const [grpModalVisible, setGrpModalVisible] = useState(false);
@@ -238,25 +244,84 @@ export default function ManageEquipmentScreen({ navigation }) {
     };
   }, [allGroups, equipmentList]);
 
-  // Filter equipment based on selected system and search query
+  // Filter equipment by system, area, status and search text
   const filteredEq = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return equipmentList.filter((eq) => {
       const catCode = eq.group?.category?.code;
-      const matchesSystem = selectedSystem === 'ALL' || catCode === selectedSystem;
-      const q = searchQuery.trim().toLowerCase();
-      const matchesSearch =
+      // Archived equipment lives in Settings > Archive, never in this list
+      if (eq.is_archived) return false;
+      if (selectedSystem !== 'ALL' && catCode !== selectedSystem) return false;
+      if (areaFilter !== 'all' && (eq.area || 'none') !== areaFilter) return false;
+      if (statusFilter === 'active' && !eq.is_active) return false;
+      if (statusFilter === 'off' && eq.is_active) return false;
+      return (
         !q ||
         eq.name?.toLowerCase().includes(q) ||
         eq.group?.name?.toLowerCase().includes(q) ||
-        eq.area?.toLowerCase().includes(q);
-      return matchesSystem && matchesSearch;
+        eq.area?.toLowerCase().includes(q)
+      );
     });
-  }, [equipmentList, selectedSystem, searchQuery]);
+  }, [equipmentList, selectedSystem, areaFilter, statusFilter, searchQuery]);
+
+  const filterSections = useMemo(
+    () => [
+      {
+        key: 'system',
+        label: 'System',
+        type: 'single',
+        options: systemOptions.map((opt) => ({
+          value: opt.id,
+          label: opt.id === 'ALL' ? 'All systems' : `${opt.code}. ${opt.label.split(' - ')[1] || opt.label}`,
+        })),
+      },
+      {
+        key: 'area',
+        label: 'Area',
+        type: 'single',
+        options: [
+          { value: 'all', label: 'All areas' },
+          { value: 'Area 1', label: 'Area 1' },
+          { value: 'Area 2', label: 'Area 2' },
+          { value: 'Area 3', label: 'Area 3' },
+          { value: 'none', label: 'No area' },
+        ],
+      },
+      {
+        key: 'status',
+        label: 'Status',
+        type: 'single',
+        options: [
+          { value: 'active', label: 'Active' },
+          { value: 'off', label: 'Off (deactivated)' },
+          { value: 'all', label: 'All' },
+        ],
+      },
+    ],
+    [systemOptions]
+  );
+
+  const handleFilterChange = (next) => {
+    if (next.system !== undefined && next.system !== selectedSystem) setSelectedSystem(next.system);
+    setAreaFilter(next.area ?? 'all');
+    setStatusFilter(next.status ?? 'active');
+  };
 
   // Group filtered equipment by group for organized display
+  const pagedEq = useMemo(() => {
+    const pages = Math.max(Math.ceil(filteredEq.length / pageSize), 1);
+    const cur = Math.min(page, pages);
+    return filteredEq.slice((cur - 1) * pageSize, cur * pageSize);
+  }, [filteredEq, page, pageSize]);
+
+  // Back to page 1 whenever the filters or search change
+  useEffect(() => {
+    setPage(1);
+  }, [selectedSystem, areaFilter, statusFilter, searchQuery, pageSize]);
+
   const groupedEquipment = useMemo(() => {
     const map = new Map();
-    filteredEq.forEach((eq) => {
+    pagedEq.forEach((eq) => {
       const grp = eq.group || { id: 'unassigned', item_no: 999, name: 'Unassigned Group' };
       const grpId = grp.id || 'unassigned';
       if (!map.has(grpId)) {
@@ -270,7 +335,7 @@ export default function ManageEquipmentScreen({ navigation }) {
 
     // Sort by item_no
     return Array.from(map.values()).sort((a, b) => (a.group.item_no || 0) - (b.group.item_no || 0));
-  }, [filteredEq]);
+  }, [pagedEq]);
 
   // Dev diagnostic logging
   useEffect(() => {
@@ -299,10 +364,6 @@ export default function ManageEquipmentScreen({ navigation }) {
     duplicatesReport.total,
   ]);
 
-  const handleSystemTabSelect = (code) => {
-    setSelectedSystem(code);
-  };
-
   const openAddEquipment = () => {
     setEditingEq(null);
     setEqName('');
@@ -317,7 +378,6 @@ export default function ManageEquipmentScreen({ navigation }) {
     setEqArea('None');
     setEqUnitCount('1');
     setEqDefaultFreq(['d']);
-    setEqIsActive(true);
     setEqModalVisible(true);
   };
 
@@ -328,7 +388,6 @@ export default function ManageEquipmentScreen({ navigation }) {
     setEqArea(eq.area || 'None');
     setEqUnitCount(String(eq.unit_count || 1));
     setEqDefaultFreq(eq.default_freq || []);
-    setEqIsActive(eq.is_active ?? true);
     setEqModalVisible(true);
   };
 
@@ -361,7 +420,8 @@ export default function ManageEquipmentScreen({ navigation }) {
       area: eqArea === 'None' ? null : eqArea,
       unit_count: parseInt(eqUnitCount, 10) || 1,
       default_freq: eqDefaultFreq,
-      is_active: eqIsActive,
+      // No toggle in the form: new equipment starts active, edits keep the current status
+      is_active: editingEq ? editingEq.is_active ?? true : true,
     };
 
     const isEditing = !!editingEq;
@@ -471,7 +531,7 @@ export default function ManageEquipmentScreen({ navigation }) {
   return (
     <View style={styles.screen}>
       <Header
-        title="Manage Equipment"
+        title="Task & Equipment"
         subtitle="Configure solar field equipment, groups and systems"
         navigation={navigation}
         rightAction={
@@ -568,39 +628,31 @@ export default function ManageEquipmentScreen({ navigation }) {
           </View>
         )}
 
-        {/* Category Filter Pills (Unified with Sidebar SystemFilterContext) */}
-        <View style={styles.categoryBar}>
-          {systemOptions.map((opt) => {
-            const isSelected = selectedSystem === opt.id;
-            const count = countsPerCategory[opt.id] ?? 0;
-            return (
-              <TouchableOpacity
-                key={opt.id}
-                style={[styles.catPill, isSelected && styles.catPillActive]}
-                onPress={() => handleSystemTabSelect(opt.id)}
-              >
-                <Text style={[styles.catPillText, isSelected && styles.catPillTextActive]}>
-                  {opt.id === 'ALL' ? 'All Systems' : `${opt.code}. ${opt.label.split(' - ')[1] || opt.label}`} ({count})
-                </Text>
+        {/* Toolbar: search + one Filter button */}
+        <View style={styles.toolbar}>
+          <View style={styles.searchBox}>
+            <Ionicons name="search" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search equipment by name, group, or area..."
+              placeholderTextColor={colors.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {searchQuery ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Ionicons name="close-circle" size={18} color={colors.textMuted} />
               </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {/* Search Bar */}
-        <View style={styles.searchBox}>
-          <Ionicons name="search" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search equipment by name, group, or area..."
-            value={searchQuery}
-            onChangeText={setSearchQuery}
+            ) : null}
+          </View>
+          <FilterButton
+            sections={filterSections}
+            value={{ system: selectedSystem, area: areaFilter, status: statusFilter }}
+            onChange={handleFilterChange}
+            defaults={{ system: 'ALL', area: 'all', status: 'active' }}
+            resultCount={filteredEq.length}
+            resultLabel="equipment"
           />
-          {searchQuery ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
-              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-            </TouchableOpacity>
-          ) : null}
         </View>
 
         {/* Equipment List grouped by group */}
@@ -661,11 +713,11 @@ export default function ManageEquipmentScreen({ navigation }) {
                           <Text style={styles.areaChipText}>{eq.area}</Text>
                         </View>
                       )}
-                      {!eq.is_active && (
+                      {!eq.is_active ? (
                         <View style={styles.inactiveTag}>
                           <Text style={styles.inactiveText}>Inactive</Text>
                         </View>
-                      )}
+                      ) : null}
                     </View>
 
                     <Text style={styles.eqSubinfo}>
@@ -685,27 +737,24 @@ export default function ManageEquipmentScreen({ navigation }) {
                   </View>
 
                   <View style={styles.eqActions}>
-                    {/* Active switch */}
-                    <View style={styles.switchWrap}>
-                      <Text style={styles.switchLabel}>
-                        {eq.is_active ? 'Active' : 'Off'}
-                      </Text>
-                      <Switch
-                        value={eq.is_active}
-                        onValueChange={() => handleToggleActive(eq)}
-                        trackColor={{ false: colors.border, true: colors.primary }}
-                        thumbColor={colors.white}
-                      />
-                    </View>
-
-                    {/* Edit button */}
-                    <TouchableOpacity
-                      style={styles.editBtn}
-                      onPress={() => openEditEquipment(eq)}
-                      title="Edit Equipment"
-                    >
-                      <Ionicons name="create-outline" size={18} color={colors.primaryDark} />
-                    </TouchableOpacity>
+                      <>
+                        <View style={styles.switchWrap}>
+                          <Text style={styles.switchLabel}>{eq.is_active ? 'Active' : 'Off'}</Text>
+                          <Switch
+                            value={eq.is_active}
+                            onValueChange={() => handleToggleActive(eq)}
+                            trackColor={{ false: colors.border, true: colors.primary }}
+                            thumbColor={colors.white}
+                          />
+                        </View>
+                        <TouchableOpacity
+                          style={styles.editBtn}
+                          onPress={() => openEditEquipment(eq)}
+                          accessibilityLabel="Edit equipment"
+                        >
+                          <Ionicons name="create-outline" size={18} color={colors.primaryDark} />
+                        </TouchableOpacity>
+                      </>
                   </View>
                 </View>
               ))}
@@ -713,13 +762,19 @@ export default function ManageEquipmentScreen({ navigation }) {
           ))
         )}
 
+        {!loading && filteredEq.length > 0 ? (
+          <Pagination
+            currentPage={Math.min(page, Math.max(Math.ceil(filteredEq.length / pageSize), 1))}
+            pageSize={pageSize}
+            totalItems={filteredEq.length}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            style={{ marginTop: 4 }}
+          />
+        ) : null}
+
         {/* Equipment Modal (Add / Edit) */}
-        <Modal
-          visible={eqModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setEqModalVisible(false)}
-        >
+        <FloatingModal visible={eqModalVisible}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
@@ -741,27 +796,12 @@ export default function ManageEquipmentScreen({ navigation }) {
                 />
 
                 <Text style={[styles.fieldLabel, { marginTop: 12 }]}>Group *</Text>
-                <View style={styles.groupPills}>
-                  {allGroups.map((grp) => (
-                    <TouchableOpacity
-                      key={grp.id}
-                      style={[
-                        styles.groupPill,
-                        eqGroupId === grp.id && styles.groupPillSelected,
-                      ]}
-                      onPress={() => setEqGroupId(grp.id)}
-                    >
-                      <Text
-                        style={[
-                          styles.groupPillText,
-                          eqGroupId === grp.id && styles.groupPillTextSelected,
-                        ]}
-                      >
-                        {grp.item_no}. {grp.name}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                <GroupPicker
+                  groups={allGroups}
+                  categories={categories}
+                  value={eqGroupId}
+                  onChange={setEqGroupId}
+                />
 
                 <Text style={[styles.fieldLabel, { marginTop: 12 }]}>Area (Optional)</Text>
                 <View style={styles.areaOptionsRow}>
@@ -808,23 +848,12 @@ export default function ManageEquipmentScreen({ navigation }) {
                         ]}
                         onPress={() => toggleFreq(f)}
                       >
-                        <FrequencyBadge freq={f} size="small" />
-                        <Text style={[styles.freqToggleText, isSelected && { color: colors.white }]}>
+                        <Text style={[styles.freqToggleText, isSelected && styles.freqToggleTextSelected]}>
                           {f}
                         </Text>
                       </TouchableOpacity>
                     );
                   })}
-                </View>
-
-                <View style={styles.modalSwitchRow}>
-                  <Text style={styles.fieldLabel}>Active Status</Text>
-                  <Switch
-                    value={eqIsActive}
-                    onValueChange={setEqIsActive}
-                    trackColor={{ false: colors.border, true: colors.primary }}
-                    thumbColor={colors.white}
-                  />
                 </View>
 
                 <View style={styles.modalBtnRow}>
@@ -849,15 +878,10 @@ export default function ManageEquipmentScreen({ navigation }) {
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        </FloatingModal>
 
         {/* Group Modal */}
-        <Modal
-          visible={grpModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setGrpModalVisible(false)}
-        >
+        <FloatingModal visible={grpModalVisible}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
@@ -928,13 +952,32 @@ export default function ManageEquipmentScreen({ navigation }) {
               </View>
             </View>
           </View>
-        </Modal>
+        </FloatingModal>
       </PageContainer>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  toolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 16,
+    zIndex: 100,
+  },
+  restoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.white,
+  },
+  restoreBtnText: { fontSize: 13, fontWeight: '700', color: colors.primaryDark },
   screen: {
     flex: 1,
     backgroundColor: colors.background,
@@ -1079,7 +1122,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     paddingHorizontal: 12,
     minHeight: layout.minTouchTarget,
-    marginBottom: 16,
+    flex: 1,
+    minWidth: 0,
   },
   searchInput: {
     flex: 1,
@@ -1346,24 +1390,27 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   freqToggleBtn: {
-    flexDirection: 'row',
+    minWidth: 44,
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.background,
+    justifyContent: 'center',
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 8,
   },
   freqToggleBtnSelected: {
-    backgroundColor: colors.dark,
-    borderColor: colors.dark,
+    backgroundColor: colors.primaryVeryLight,
+    borderColor: colors.primary,
   },
   freqToggleText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
-    color: colors.dark,
+    color: colors.textSecondary,
+  },
+  freqToggleTextSelected: {
+    color: colors.primaryDark,
   },
   modalSwitchRow: {
     flexDirection: 'row',

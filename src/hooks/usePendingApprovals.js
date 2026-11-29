@@ -44,9 +44,11 @@ export function usePendingApprovals(options = {}) {
               weekday,
               notes,
               worker_group_id,
+              is_archived,
               worker_group:worker_groups(id, name, color),
               equipment:equipment_id(
                 id,
+                is_archived,
                 name,
                 code,
                 area,
@@ -79,7 +81,13 @@ export function usePendingApprovals(options = {}) {
           } catch (_) {}
         }
 
-        const items = logs.map((log) => {
+        // Logs of archived tasks / archived equipment are hidden until restored
+        const visibleLogs = logs.filter((log) => {
+          const r = rulesMap.get(log.rule_id);
+          return !(r && (r.is_archived || r.equipment?.is_archived));
+        });
+
+        const items = visibleLogs.map((log) => {
           const rule = rulesMap.get(log.rule_id) || null;
           const submitterName = log.done_by ? profilesMap.get(log.done_by) || 'Worker' : 'Worker';
 

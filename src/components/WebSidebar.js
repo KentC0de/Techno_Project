@@ -9,7 +9,7 @@ import {
   Animated,
   Alert,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, Feather } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { useSidebar } from '../context/SidebarContext';
@@ -40,6 +40,21 @@ const ROUTE_LABELS = {
   ActivityLogs: 'Activity Logs • Kirahon',
   WorkerToday: 'Worker View • Kirahon',
   ChooseWork: 'My System • Kirahon',
+};
+
+// Clean line icons (Feather set: the same plain style used by Facebook, Slack and Notion)
+const NAV_ICONS = {
+  'grid-outline': 'grid',
+  'calendar-outline': 'calendar',
+  'document-text-outline': 'file-text',
+  'map-outline': 'map',
+  'time-outline': 'clock',
+  'people-circle-outline': 'clipboard',
+  'people-outline': 'users',
+  'hardware-chip-outline': 'tool',
+  'receipt-outline': 'list',
+  'settings-outline': 'settings',
+  'today-outline': 'check-square',
 };
 
 export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
@@ -135,7 +150,6 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
     { id: 'equipment', key: 'ManageEquipment', label: 'Task & Equipment', icon: 'hardware-chip-outline' },
     { id: 'activity', key: 'ActivityLogs', label: 'Activity Logs', icon: 'receipt-outline' },
     { id: 'settings', key: 'Settings', label: 'Settings', icon: 'settings-outline' },
-    { id: 'worker-view', key: 'WorkerToday', label: 'Worker View', icon: 'phone-portrait-outline' },
   ];
 
   const workerNavItems = [
@@ -222,11 +236,19 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
                 activeOpacity={0.7}
               >
                 <View style={styles.navItemIconWrapper}>
-                  <Ionicons
-                    name={item.icon}
-                    size={20}
-                    color={isActive ? shell.accent : shell.sidebarText}
-                  />
+                  {NAV_ICONS[item.icon] ? (
+                    <Feather
+                      name={NAV_ICONS[item.icon]}
+                      size={19}
+                      color={isActive ? shell.accent : shell.sidebarText}
+                    />
+                  ) : (
+                    <Ionicons
+                      name={item.icon}
+                      size={20}
+                      color={isActive ? shell.accent : shell.sidebarText}
+                    />
+                  )}
                   {/* Tiny badge dot in rail mode */}
                   {isCollapsed && item.badge ? (
                     <View

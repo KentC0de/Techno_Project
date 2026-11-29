@@ -70,21 +70,16 @@ function sortFreqs(set) {
 
 const DONE_GREEN = '#2E9B64';
 
-// Frequency chips: soft tinted background, deep text of the same hue
-const FREQ_CHIP = {
-  d: { bg: '#E0F2FE', text: '#0369A1', border: '#BAE6FD' },
-  w: { bg: '#E0E7FF', text: '#3730A3', border: '#C7D2FE' },
-  M: { bg: '#F3E8FF', text: '#7E22CE', border: '#E9D5FF' },
-  Q: { bg: '#FFEDD5', text: '#C2410C', border: '#FED7AA' },
-  SA: { bg: '#FCE7F3', text: '#BE185D', border: '#FBCFE8' },
-};
+// One calm tone for every frequency; the letter alone tells them apart.
+const FREQ_TONE = { bg: '#EEF3F9', text: '#2B4666', border: '#D5E0EC' };
+const FREQ_CHIP = { d: FREQ_TONE, w: FREQ_TONE, M: FREQ_TONE, Q: FREQ_TONE, SA: FREQ_TONE };
 
-// Cell states: neutral tile when planned, then done / issue / overdue
+// Cell states: soft tile when planned; green / amber / red only for status
 const TILE = {
-  planned: { bg: '#FFFFFF', border: '#DDE3EA' },
+  planned: { bg: '#EEF3F9', border: '#D5E0EC', text: '#2B4666' },
   done: { bg: DONE_GREEN, border: '#1F7A4D', text: '#FFFFFF' },
-  issue: { bg: '#FEF3C7', border: '#F2B84B', text: '#92400E' },
-  overdue: { bg: '#FEE2E2', border: '#F4A3A3', text: '#B91C1C' },
+  issue: { bg: '#FFF4D6', border: '#F2B84B', text: '#8A5A00' },
+  overdue: { bg: '#FDE8E8', border: '#F4A3A3', text: '#B42318' },
 };
 
 function monthWeeks(anyDateStr) {
@@ -491,7 +486,7 @@ export default function MaintenanceScheduleScreen({ navigation, route }) {
     const s = summarize(entries);
     const allDone = s.done === s.total;
     const state = allDone ? TILE.done : s.issue ? TILE.issue : s.overdue ? TILE.overdue : TILE.planned;
-    const codes = s.freqs.map((f) => (f === 'd' ? 'D' : f === 'w' ? 'W' : f));
+    const codes = s.freqs;
     const textColor = state.text || (FREQ_CHIP[s.freqs[s.freqs.length - 1]] || FREQ_CHIP.d).text;
     return (
       <TouchableOpacity
@@ -809,7 +804,7 @@ export default function MaintenanceScheduleScreen({ navigation, route }) {
             <Text style={styles.legendTitle}>Markings</Text>
             {FREQ_ORDER.map((f) => (
               <View key={f} style={styles.legendItem}>
-                <Text style={[styles.legendLetter, { color: FREQ_CHIP[f].text }]}>{f === 'd' ? 'D' : f === 'w' ? 'W' : f}</Text>
+                <Text style={[styles.legendLetter, { color: FREQ_CHIP[f].text }]}>{f}</Text>
                 <Text style={styles.legendText}>
                   {{ d: 'Daily', w: 'Weekly', M: 'Monthly', Q: 'Quarterly', SA: 'Semi-annual' }[f]}
                 </Text>
@@ -971,19 +966,21 @@ export default function MaintenanceScheduleScreen({ navigation, route }) {
 
                 <View style={styles.modalBtnRowSplit}>
                   {editingRule?.id ? (
-                    <TouchableOpacity
-                      style={styles.modalDeleteBtn}
-                      onPress={() => {
-                        const targetRuleId = editingRule.id;
-                        setEditModalVisible(false);
-                        handleDeleteRule(targetRuleId);
-                      }}
-                      disabled={modalSaving}
-                      {...a11yRole('button')}
-                    >
-                      <Ionicons name="trash-outline" size={16} color="#DC2626" />
-                      <Text style={styles.modalDeleteText}>Delete Rule</Text>
-                    </TouchableOpacity>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <TouchableOpacity
+                        style={styles.modalDeleteBtn}
+                        onPress={() => {
+                          const targetRuleId = editingRule.id;
+                          setEditModalVisible(false);
+                          handleDeleteRule(targetRuleId);
+                        }}
+                        disabled={modalSaving}
+                        {...a11yRole('button')}
+                      >
+                        <Ionicons name="trash-outline" size={16} color="#DC2626" />
+                        <Text style={styles.modalDeleteText}>Delete</Text>
+                      </TouchableOpacity>
+                    </View>
                   ) : (
                     <View />
                   )}

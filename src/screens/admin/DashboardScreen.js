@@ -59,9 +59,10 @@ async function fetchCleaningSummary() {
   }));
 }
 
-function KpiCard({ title, value, icon, tint, tintBg, note, onPress }) {
+// Display only: these cards are not clickable and do not navigate anywhere.
+function KpiCard({ title, value, icon, tint, tintBg, note }) {
   return (
-    <TouchableOpacity style={styles.kpi} onPress={onPress} activeOpacity={0.8} accessibilityLabel={`${title}: ${value}`}>
+    <View style={styles.kpi} accessibilityLabel={`${title}: ${value}`}>
       <View style={styles.kpiTop}>
         <Text style={styles.kpiTitle}>{title}</Text>
         <View style={[styles.kpiIcon, { backgroundColor: tintBg }]}>
@@ -70,7 +71,7 @@ function KpiCard({ title, value, icon, tint, tintBg, note, onPress }) {
       </View>
       <Text style={styles.kpiValue}>{value}</Text>
       <Text style={styles.kpiNote}>{note}</Text>
-    </TouchableOpacity>
+    </View>
   );
 }
 
@@ -173,11 +174,11 @@ export default function DashboardScreen({ navigation }) {
         ) : (
           <>
             <View style={styles.kpiRow}>
-              <KpiCard title="Tasks Today" value={counts.total} icon="calendar-number-outline" tint="#1D4ED8" tintBg="#EFF6FF" note="Scheduled for today" onPress={() => go('AdminCalendar')} />
-              <KpiCard title="Approved Tasks" value={counts.done} icon="shield-checkmark-outline" tint="#047857" tintBg="#ECFDF5" note={`${counts.rate}% of today's tasks`} onPress={() => go('AdminCalendar')} />
-              <KpiCard title="Pending Tasks" value={counts.pending + counts.returned} icon="hourglass-outline" tint="#B45309" tintBg="#FFFBEB" note="Awaiting completion" onPress={() => go('AdminCalendar')} />
-              <KpiCard title="Pending Reports" value={pendingReports} icon="clipboard-outline" tint="#1D4ED8" tintBg="#EFF6FF" note="Ready for your review" onPress={() => go('DailyReports', { status: 'submitted' })} />
-              <KpiCard title="Reported Issues" value={counts.issue} icon="warning-outline" tint="#B91C1C" tintBg="#FEF2F2" note="Need attention" onPress={() => go('AdminCalendar')} />
+              <KpiCard title="Tasks Today" value={counts.total} icon="calendar-number-outline" tint="#1D4ED8" tintBg="#EFF6FF" note="Scheduled for today" />
+              <KpiCard title="Approved Tasks" value={counts.done} icon="shield-checkmark-outline" tint="#047857" tintBg="#ECFDF5" note={`${counts.rate}% of today's tasks`} />
+              <KpiCard title="Pending Tasks" value={counts.pending + counts.returned} icon="hourglass-outline" tint="#B45309" tintBg="#FFFBEB" note="Awaiting completion" />
+              <KpiCard title="Pending Reports" value={pendingReports} icon="clipboard-outline" tint="#1D4ED8" tintBg="#EFF6FF" note="Ready for your review" />
+              <KpiCard title="Reported Issues" value={counts.issue} icon="warning-outline" tint="#B91C1C" tintBg="#FEF2F2" note="Need attention" />
             </View>
 
             <View style={styles.progressRow}>

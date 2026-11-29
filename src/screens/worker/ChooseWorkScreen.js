@@ -329,7 +329,7 @@ export default function ChooseWorkScreen({ navigation, route }) {
                     </View>
                     <View style={styles.freqRow}>
                       {(eq.default_freq || ['d']).map((f) => (
-                        <FrequencyBadge key={f} frequency={f} />
+                        <FrequencyBadge key={f} freq={f} />
                       ))}
                     </View>
                   </View>

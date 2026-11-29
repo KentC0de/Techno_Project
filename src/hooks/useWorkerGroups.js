@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase, isConfigured } from '../lib/supabase';
 
@@ -68,9 +68,10 @@ export function useWorkerGroups() {
       if (!isConfigured || !supabase) return [];
       const { data, error } = await supabase
         .from('schedule_rules')
-        .select('worker_group_id');
+        .select('worker_group_id, is_archived, equipment:equipment_id(is_archived)');
       if (error) return [];
-      return data || [];
+      // Archived tasks and tasks of archived equipment are not counted
+      return (data || []).filter((r) => !r.is_archived && !r.equipment?.is_archived);
     },
     staleTime: 60 * 1000,
   });
@@ -101,9 +102,10 @@ export function useWorkerGroups() {
     };
   }, [members, rulesSummary]);
 
-  const refetch = async () => {
+  // Stable identity, so screens can safely list it in effect dependencies
+  const refetch = useCallback(async () => {
     await Promise.all([refetchGroups(), refetchMembers(), refetchRules()]);
-  };
+  }, [refetchGroups, refetchMembers, refetchRules]);
 
   return {
     groups,

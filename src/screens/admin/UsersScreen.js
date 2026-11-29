@@ -30,8 +30,6 @@ export default function UsersScreen({ navigation }) {
   const { isDesktop, isSm } = useBreakpoint();
   const runAction = useAction();
 
-  // Active vs Archived Tabs
-  const [activeTab, setActiveTab] = useState('active'); // 'active' | 'archived'
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all'); // 'all' | 'admin' | 'worker'
 
@@ -39,12 +37,6 @@ export default function UsersScreen({ navigation }) {
   const [updatingId, setUpdatingId] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState('success'); // 'success' | 'error'
-
-  // Disable account modal
-  const [disableModalVisible, setDisableModalVisible] = useState(false);
-  const [targetUser, setTargetUser] = useState(null);
-  const [disableReason, setDisableReason] = useState('');
-  const [actionLoading, setActionLoading] = useState(false);
 
   // Change worker group modal
   const [groupModalVisible, setGroupModalVisible] = useState(false);
@@ -116,99 +108,15 @@ export default function UsersScreen({ navigation }) {
     updateRoleMutation.mutate({ id: profile.id, nextRole });
   };
 
-  // Open Disable Modal
-  const openDisableModal = (profile) => {
-    if (profile.id === currentUser?.id) {
-      showToast('You cannot disable your own administrator account.', 'error');
-      return;
-    }
-    if (profile.role === 'admin') {
-      showToast('Administrator accounts cannot be disabled directly.', 'error');
-      return;
-    }
-    setTargetUser(profile);
-    setDisableReason('');
-    setDisableModalVisible(true);
-  };
-
-  // Execute Disable via RPC admin_set_user_status
-  const handleConfirmDisable = async () => {
-    if (!targetUser) return;
-    try {
-      setActionLoading(true);
-      const { error: rpcErr } = await supabase.rpc('admin_set_user_status', {
-        target: targetUser.id,
-        new_status: 'disabled',
-        reason: disableReason.trim() || null,
-      });
-
-      if (rpcErr) {
-        if (rpcErr.message?.includes('function') || rpcErr.code === '42883') {
-          showToast('Run the settings SQL in Supabase to enable account management.', 'error');
-        } else {
-          showToast(rpcErr.message || 'Failed to disable user account.', 'error');
-        }
-        return;
-      }
-
-      setDisableModalVisible(false);
-      queryClient.invalidateQueries({ queryKey: ['profiles'] });
-      showToast(`${targetUser.full_name || 'Worker'} deactivated and moved to Archived.`);
-    } catch (err) {
-      showToast(err.message || 'An unexpected error occurred.', 'error');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // Execute Restore via RPC
-  const handleRestoreUser = (profile) => {
-    runAction({
-      confirm: {
-        title: 'Restore Worker Account?',
-        message: `Restore ${profile.full_name || 'this worker'}? They will be allowed to log into the mobile app and perform tasks.`,
-        confirmText: 'Restore Account',
-        cancelText: 'Cancel',
-        tone: 'default',
-        icon: 'person-add-outline',
-      },
-      loading: 'Restoring account...',
-      action: async () => {
-        const { error: rpcErr } = await supabase.rpc('admin_set_user_status', {
-          target: profile.id,
-          new_status: 'active',
-          reason: null,
-        });
-
-        if (rpcErr) {
-          if (rpcErr.message?.includes('function') || rpcErr.code === '42883') {
-            throw new Error('Run the settings SQL in Supabase to enable account management.');
-          }
-          throw rpcErr;
-        }
-      },
-      success: `${profile.full_name || 'Worker'} restored to Active accounts`,
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ['profiles'] });
-      },
-    });
-  };
-
-  // Split Active vs Archived
+  // Archived (disabled) accounts are managed in Settings > Archive, not here
   const activeProfiles = useMemo(
     () => profiles.filter((p) => (p.status || 'active') !== 'disabled'),
     [profiles]
   );
 
-  const archivedProfiles = useMemo(
-    () => profiles.filter((p) => p.status === 'disabled'),
-    [profiles]
-  );
-
   // Filtered by tab, search, role
   const displayList = useMemo(() => {
-    const source = activeTab === 'active' ? activeProfiles : archivedProfiles;
-    return source.filter((p) => {
+    return activeProfiles.filter((p) => {
       // Search filter
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -222,7 +130,7 @@ export default function UsersScreen({ navigation }) {
       }
       return true;
     });
-  }, [activeTab, activeProfiles, archivedProfiles, searchQuery, roleFilter]);
+  }, [activeProfiles, searchQuery, roleFilter]);
 
   return (
     <View style={styles.screen}>
@@ -259,63 +167,10 @@ export default function UsersScreen({ navigation }) {
 
         {/* Tab Selector & Controls Bar */}
         <View style={styles.controlsBar}>
-          {/* Active / Archived Tabs */}
-          <View style={styles.tabGroup}>
-            <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'active' && styles.tabBtnActive]}
-              onPress={() => setActiveTab('active')}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.tabLabel, activeTab === 'active' && styles.tabLabelActive]}>
-                Active
-              </Text>
-              <View
-                style={[
-                  styles.tabBadge,
-                  activeTab === 'active' && styles.tabBadgeActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.tabBadgeText,
-                    activeTab === 'active' && styles.tabBadgeTextActive,
-                  ]}
-                >
-                  {activeProfiles.length}
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'archived' && styles.tabBtnActive]}
-              onPress={() => setActiveTab('archived')}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.tabLabel, activeTab === 'archived' && styles.tabLabelActive]}>
-                Archived
-              </Text>
-              <View
-                style={[
-                  styles.tabBadge,
-                  activeTab === 'archived' && styles.tabBadgeActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.tabBadgeText,
-                    activeTab === 'archived' && styles.tabBadgeTextActive,
-                  ]}
-                >
-                  {archivedProfiles.length}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-
           {/* Filters: Search & Role Picker */}
           <View style={styles.filterGroup}>
             <View style={styles.searchBox}>
-              <Ionicons name="search" size={16} color={colors.textMuted} />
+              <Ionicons name="search" size={18} color={colors.textMuted} />
               <TextInput
                 style={styles.searchInput}
                 placeholder="Search name or email..."
@@ -356,19 +211,11 @@ export default function UsersScreen({ navigation }) {
           <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
         ) : displayList.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Ionicons
-              name={activeTab === 'active' ? 'people-outline' : 'archive-outline'}
-              size={40}
-              color={colors.textMuted}
-            />
-            <Text style={styles.emptyTitle}>
-              {activeTab === 'active' ? 'No active users found' : 'No archived accounts'}
-            </Text>
+            <Ionicons name="people-outline" size={40} color={colors.textMuted} />
+            <Text style={styles.emptyTitle}>No users found</Text>
             <Text style={styles.emptySub}>
               {searchQuery
                 ? 'Try clearing the search or role filter.'
-                : activeTab === 'archived'
-                ? 'Deactivated accounts will appear here for audit and restoration.'
                 : 'No users currently match the selected criteria.'}
             </Text>
           </View>
@@ -495,30 +342,8 @@ export default function UsersScreen({ navigation }) {
                             <Text style={styles.groupChangeBtnText}>Group</Text>
                           </TouchableOpacity>
                         )}
-
-                        {/* Disable button (only for workers, never for admins or yourself) */}
-                        {!isAdmin && (
-                          <TouchableOpacity
-                            style={[styles.actionBtn, styles.disableBtn]}
-                            onPress={() => openDisableModal(p)}
-                            activeOpacity={0.8}
-                          >
-                            <Ionicons name="ban-outline" size={14} color="#EF4444" />
-                            <Text style={styles.disableBtnText}>Disable</Text>
-                          </TouchableOpacity>
-                        )}
                       </>
-                    ) : (
-                      /* Restore Button for Archived workers */
-                      <TouchableOpacity
-                        style={[styles.actionBtn, styles.restoreBtn]}
-                        onPress={() => handleRestoreUser(p)}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="refresh-outline" size={14} color="#10B981" />
-                        <Text style={styles.restoreBtnText}>Restore Account</Text>
-                      </TouchableOpacity>
-                    )}
+                    ) : null}
                   </View>
                 </View>
               );
@@ -607,64 +432,6 @@ export default function UsersScreen({ navigation }) {
           </View>
         </Modal>
 
-        {/* Modal: Disable Worker Confirmation */}
-        <Modal
-          visible={disableModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setDisableModalVisible(false)}
-        >
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalContent}>
-              <View style={styles.modalHeader}>
-                <View style={styles.modalTitleRow}>
-                  <Ionicons name="warning" size={22} color="#EF4444" />
-                  <Text style={styles.modalTitle}>Disable Worker Account</Text>
-                </View>
-                <TouchableOpacity onPress={() => setDisableModalVisible(false)}>
-                  <Ionicons name="close" size={20} color={colors.textDark} />
-                </TouchableOpacity>
-              </View>
-
-              <Text style={styles.modalBodyText}>
-                <Text style={{ fontWeight: '700' }}>{targetUser?.full_name || 'This user'}</Text>{' '}
-                will be logged out immediately and blocked from logging in. You can restore this account at any time from the Archived tab.
-              </Text>
-
-              <Text style={styles.modalFieldLabel}>Reason for deactivation (optional):</Text>
-              <TextInput
-                style={styles.modalReasonInput}
-                placeholder="e.g. End of contract, safety incident, transferred..."
-                placeholderTextColor={colors.textMuted}
-                value={disableReason}
-                onChangeText={setDisableReason}
-                multiline
-              />
-
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={styles.modalCancelBtn}
-                  onPress={() => setDisableModalVisible(false)}
-                  disabled={actionLoading}
-                >
-                  <Text style={styles.modalCancelText}>Cancel</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.modalDisableBtn}
-                  onPress={handleConfirmDisable}
-                  disabled={actionLoading}
-                >
-                  {actionLoading ? (
-                    <ActivityIndicator size="small" color={colors.white} />
-                  ) : (
-                    <Text style={styles.modalDisableBtnText}>Disable Account</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </Modal>
       </PageContainer>
     </View>
   );
@@ -761,6 +528,8 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
   filterGroup: {
+    flex: 1,
+    minWidth: 280,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -772,15 +541,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    height: 36,
-    gap: 6,
-    minWidth: 200,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 44,
+    gap: 8,
+    flexGrow: 1,
+    flexBasis: 260,
+    minWidth: 220,
   },
   searchInput: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 14,
     color: colors.textDark,
   },
   rolePickerRow: {

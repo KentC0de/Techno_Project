@@ -27,6 +27,9 @@ import MaintenanceScreen from '../screens/auth/MaintenanceScreen';
 import ChooseWorkScreen from '../screens/worker/ChooseWorkScreen';
 import TodayScreen from '../screens/worker/TodayScreen';
 import WorkerReportScreen from '../screens/worker/WorkerReportScreen';
+import WorkerTaskDetailScreen from '../screens/worker/WorkerTaskDetailScreen';
+import WorkerReportIssueScreen from '../screens/worker/WorkerReportIssueScreen';
+import IssuesScreen from '../screens/admin/IssuesScreen';
 
 // Admin screens
 import MaintenanceScheduleScreen from '../screens/admin/MaintenanceScheduleScreen';
@@ -78,6 +81,7 @@ const webLinking = {
           SiteMap: 'admin/site-map',
           Users: 'admin/users',
           ActivityLogs: 'admin/activity',
+          Issues: 'admin/issues',
           Settings: 'admin/settings',
           WorkerToday: 'admin/worker-view',
         },
@@ -340,6 +344,7 @@ const SafePerformance      = withPageBoundary(PerformanceScreen,      'Performan
 const SafeSiteMap          = withPageBoundary(SiteMapScreen,          'Site Map');
 const SafeUsers            = withPageBoundary(UsersScreen,            'User Roles');
 const SafeActivityLogs     = withPageBoundary(ActivityLogsScreen,     'Activity Logs');
+const SafeIssues           = withPageBoundary(IssuesScreen,           'Issues');
 const SafeSettings         = withPageBoundary(SettingsScreen,         'Settings');
 const SafeWorkerToday      = withPageBoundary(TodayScreen,            'Worker View');
 
@@ -428,6 +433,7 @@ function ResponsiveAdminLayout({ navigation }) {
           <AdminWebStack.Screen name="SiteMap" component={SafeSiteMap} />
           <AdminWebStack.Screen name="Users" component={SafeUsers} />
           <AdminWebStack.Screen name="ActivityLogs" component={SafeActivityLogs} />
+          <AdminWebStack.Screen name="Issues" component={SafeIssues} />
           <AdminWebStack.Screen name="Settings" component={SafeSettings} />
           <AdminWebStack.Screen name="WorkerToday" component={SafeWorkerToday} />
           <AdminWebStack.Screen name="NotFound" component={NotFoundScreen} />
@@ -535,6 +541,8 @@ export default function AppNavigator() {
           // Authenticated Worker
           <>
             <Stack.Screen name="WorkerRoot" component={ResponsiveWorkerLayout} />
+            <Stack.Screen name="WorkerTaskDetail" component={WorkerTaskDetailScreen} />
+            <Stack.Screen name="WorkerReportIssue" component={WorkerReportIssueScreen} />
             <Stack.Screen name="AuthConfirmed" component={AuthConfirmedScreen} />
             <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
             <Stack.Screen name="NotFound" component={NotFoundScreen} />

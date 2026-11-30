@@ -16,6 +16,8 @@ import {
   fetchReportDetailData,
   reviewDailyReport,
   resolveTaskIssue,
+  updateTaskIssue,
+  ISSUE_STATUS_META,
 } from '../lib/dataService';
 import { formatDate } from '../utils/schedule';
 import { getTaskState } from '../utils/taskStatus';
@@ -23,6 +25,7 @@ import { useAction } from '../hooks/useAction';
 import { useToast } from './feedback';
 import TaskStatusChip from './TaskStatusChip';
 import PhotoStrip from './PhotoStrip';
+import IssueStatusChip from './IssueStatusChip';
 import { a11yRole, modalA11y } from '../utils/a11y';
 import { colors } from '../theme';
 
@@ -81,6 +84,8 @@ export default function ReportDetailSlideOver({
   const workerGroup = data?.workerGroup || null;
   const reportDate = data?.reportDate || date || '';
   const tasks = data?.tasks || [];
+  const reportIssues = data?.issues || [];
+  const [issueBusy, setIssueBusy] = useState(null);
   const profilesMap = data?.profilesMap || new Map();
 
   const todayStr = formatDate(new Date());
@@ -95,7 +100,7 @@ export default function ReportDetailSlideOver({
         assigned: report.tasks_assigned ?? tasks.length,
         completed: report.tasks_completed ?? 0,
         pending: report.tasks_pending ?? 0,
-        issues: report.issues_count ?? 0,
+        issues: Math.max(report.issues_count ?? 0, reportIssues.length),
       };
     }
     let completed = 0;
@@ -109,8 +114,8 @@ export default function ReportDetailSlideOver({
         pending++;
       }
     }
-    return { assigned: tasks.length, completed, pending, issues };
-  }, [report, tasks, isSubmitted, isReviewed, isReturned]);
+    return { assigned: tasks.length, completed, pending, issues: reportIssues.length };
+  }, [report, tasks, reportIssues.length, isSubmitted, isReviewed, isReturned]);
 
   const issueTasks = useMemo(
     () => tasks.filter((t) => t.log?.result === 'issue'),
@@ -451,63 +456,59 @@ export default function ReportDetailSlideOver({
                 })}
               </View>
 
-              {/* Reported Issues Card */}
+              {/* Reported Issues Card (task_issues, status shared with the Issues page) */}
               <View style={styles.card}>
                 <View style={styles.cardHeaderRow}>
-                  <Text style={styles.cardTitle}>Reported issue</Text>
-                  <View
-                    style={[
-                      styles.issueBadge,
-                      issueTasks.every((t) => !!t.log?.issue_resolved_at) && issueTasks.length > 0
-                        ? styles.issueBadgeResolved
-                        : styles.issueBadgeUnresolved,
-                    ]}
-                  >
-                    <Text style={styles.issueBadgeText}>
-                      {issueTasks.length === 0
-                        ? 'None'
-                        : issueTasks.every((t) => !!t.log?.issue_resolved_at)
-                        ? 'Resolved'
-                        : 'Unresolved'}
-                    </Text>
-                  </View>
+                  <Text style={styles.cardTitle}>Reported issues ({reportIssues.length})</Text>
                 </View>
 
-                {issueTasks.length === 0 ? (
+                {reportIssues.length === 0 ? (
                   <Text style={styles.emptySub}>No issues reported in this submission.</Text>
                 ) : (
-                  issueTasks.map((t) => {
-                    const isResolved = !!t.log?.issue_resolved_at;
-                    return (
-                      <View key={t.id} style={styles.issueItem}>
-                        <Text style={styles.issueEquip}>{t.equipment?.name || 'Equipment'}</Text>
-                        <Text style={styles.issueLoc}>{buildLocation(t)}</Text>
-                        <Text style={styles.issueNote}>{t.log?.notes}</Text>
-                        <PhotoStrip
-                          paths={t.log?.photo_paths}
-                          title={t.equipment?.name || 'Equipment'}
-                          subtitle={`Recorded by ${t.doneByName || 'Worker'}`}
-                        />
-                        {isResolved ? (
-                          <Text style={styles.resolvedMeta}>
-                            Resolved by {t.resolvedByName || 'Admin'}
-                            {t.log.issue_resolution ? `: ${t.log.issue_resolution}` : ''}
-                          </Text>
-                        ) : (
+                  reportIssues.map((i) => (
+                    <View key={i.id} style={styles.issueItem}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={styles.issueEquip}>{i.rule?.equipment?.name || 'Equipment'}</Text>
+                        <IssueStatusChip status={i.status} />
+                      </View>
+                      <Text style={styles.issueNote}>{i.description}</Text>
+                      {i.remarks ? <Text style={styles.issueLoc}>Remarks: {i.remarks}</Text> : null}
+                      <PhotoStrip
+                        paths={i.photo_paths}
+                        title={i.rule?.equipment?.name || 'Equipment'}
+                        subtitle={`Reported by ${i.reporter?.full_name || 'Worker'}`}
+                      />
+                      {i.admin_remarks ? (
+                        <Text style={styles.resolvedMeta}>Admin: {i.admin_remarks}</Text>
+                      ) : null}
+                      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                        {['open', 'in_progress', 'resolved'].map((st) => (
                           <TouchableOpacity
-                            style={styles.resolveBtn}
-                            onPress={() => {
-                              setResolutionNote('');
-                              setResolveModalLog(t.log);
+                            key={st}
+                            style={[styles.resolveBtn, i.status === st && { opacity: 0.45 }]}
+                            disabled={i.status === st || issueBusy === i.id}
+                            onPress={async () => {
+                              setIssueBusy(i.id);
+                              try {
+                                await updateTaskIssue({ id: i.id, status: st });
+                                ['daily_report_detail', 'task_issues', 'daily_reports'].forEach((k) =>
+                                  queryClient.invalidateQueries({ queryKey: [k] })
+                                );
+                                toast.success('Issue status updated.');
+                              } catch (err) {
+                                toast.error(err?.message || 'Could not update the issue.');
+                              } finally {
+                                setIssueBusy(null);
+                              }
                             }}
                             {...a11yRole('button')}
                           >
-                            <Text style={styles.resolveBtnText}>Mark resolved</Text>
+                            <Text style={styles.resolveBtnText}>{ISSUE_STATUS_META[st].label}</Text>
                           </TouchableOpacity>
-                        )}
+                        ))}
                       </View>
-                    );
-                  })
+                    </View>
+                  ))
                 )}
               </View>
 

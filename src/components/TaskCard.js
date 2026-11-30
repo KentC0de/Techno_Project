@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import TaskStatusChip from './TaskStatusChip';
-import TaskActionModal from './TaskActionModal';
 import { useTaskPhotoUrls } from '../lib/taskPhotos';
 import { colors } from '../theme';
 
@@ -17,15 +16,13 @@ function formatSimpleTime(isoStr) {
 
 export default function TaskCard({
   task,
-  onUpdateStatus,
-  onUndoStatus,
-  onCancelSubmission,
+  onToggleComplete,
+  onOpen,
+  openIssueCount = 0,
   canEdit = true,
   currentUserId = null,
   profileMap = null,
 }) {
-  const [modalVisible, setModalVisible] = useState(false);
-  const [actionType, setActionType] = useState('completed');
   const [lightboxUri, setLightboxUri] = useState(null);
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -43,15 +40,6 @@ export default function TaskCard({
 
   const photoPaths = Array.isArray(log?.photo_paths) ? log.photo_paths : [];
   const photoUrls = useTaskPhotoUrls(photoPaths);
-
-  const handleActionClick = (type) => {
-    setActionType(type);
-    setModalVisible(true);
-  };
-
-  const handleModalSubmit = async (type, note, photos) => {
-    await onUpdateStatus(task, type, note, photos);
-  };
 
   const taskState = task.taskState || (status === 'rejected' ? 'returned' : status);
   const isDraftCompleted = log?.status === 'draft' && log?.result !== 'issue';
@@ -71,6 +59,8 @@ export default function TaskCard({
     ? (profileMap?.get ? profileMap.get(log.approved_by || log.reviewed_by) : profileMap?.[log.approved_by || log.reviewed_by]) || log.approved_by_name || 'Admin'
     : null;
 
+  const isChecked = isDraft || isSubmitted || isDone;
+  const canToggle = canEdit && !isSubmitted && !isDone && !!onToggleComplete;
   const isMyDraft = isDraft && log?.done_by && currentUserId && log.done_by === currentUserId;
   const hasNotesOrPhotos = !!notes || !!log?.notes || photoUrls.length > 0;
 
@@ -84,83 +74,48 @@ export default function TaskCard({
       ]}
     >
       {/* Unit row (1-line equipment name, status pill, 3 icon buttons: check, warning, camera with 44px hit areas) */}
-      <TouchableOpacity
-        style={styles.unitRowMain}
-        onPress={() => setIsExpanded((prev) => !prev)}
-        activeOpacity={0.7}
-      >
-        <View style={styles.equipNameWrap}>
-          <Text style={styles.equipmentName} numberOfLines={1} ellipsizeMode="tail">
-            {equipment?.name || 'Equipment'}
-          </Text>
-          {hasNotesOrPhotos && (
-            <View style={styles.infoDot} />
-          )}
-        </View>
+      <View style={styles.unitRowMain}>
+        {/* Checkbox: temporary draft state only, never submits */}
+        <TouchableOpacity
+          style={[
+            styles.checkbox,
+            isChecked && styles.checkboxOn,
+            !canToggle && styles.checkboxLocked,
+          ]}
+          onPress={() => canToggle && onToggleComplete && onToggleComplete(task)}
+          disabled={!canToggle}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: isChecked, disabled: !canToggle }}
+          accessibilityLabel={`Mark ${equipment?.name || 'task'} as completed`}
+        >
+          {isChecked ? <Ionicons name="checkmark" size={18} color="#FFFFFF" /> : null}
+        </TouchableOpacity>
 
-        {taskState !== 'pending' && taskState !== 'overdue' ? (
-          <TaskStatusChip status={taskState} size="small" />
-        ) : null}
-
-        {/* 3 ICON BUTTONS with 44px hit areas: check, warning, camera */}
-        {canEdit && !isSubmitted && !isDone && (
-          <View style={styles.iconButtonsWrap}>
-            {/* Check Button (Mark Completed) */}
-            <TouchableOpacity
-              style={[styles.iconButton, styles.checkIconButton]}
-              onPress={() => onUpdateStatus && onUpdateStatus(task, 'completed', null)}
-              activeOpacity={0.7}
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              accessibilityRole="button"
-              accessibilityLabel="Mark Completed"
-            >
-              <Ionicons name="checkmark" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-
-            {/* Warning Button (Report Issue) */}
-            <TouchableOpacity
-              style={[styles.iconButton, styles.warningIconButton]}
-              onPress={() => handleActionClick('issue')}
-              activeOpacity={0.7}
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              accessibilityRole="button"
-              accessibilityLabel="Report Issue"
-            >
-              <Ionicons name="warning-outline" size={19} color="#B45309" />
-            </TouchableOpacity>
-
-            {/* Camera Button (Complete with photos or edit photos) */}
-            <TouchableOpacity
-              style={[styles.iconButton, styles.cameraIconButton]}
-              onPress={() => handleActionClick(isDraft ? (log?.result === 'issue' ? 'issue' : 'completed') : 'completed')}
-              activeOpacity={0.7}
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              accessibilityRole="button"
-              accessibilityLabel={isDraft ? "Edit photos" : "Complete with photos"}
-            >
-              <Ionicons name="camera-outline" size={19} color={colors.primary} />
-              {photoUrls.length > 0 && (
-                <View style={styles.photoCountBadge}>
-                  <Text style={styles.photoCountText}>{photoUrls.length}</Text>
-                </View>
-              )}
-            </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.rowTap}
+          onPress={() => (onOpen ? onOpen(task) : setIsExpanded((prev) => !prev))}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`Open details for ${equipment?.name || 'task'}`}
+        >
+          <View style={styles.equipNameWrap}>
+            <Text style={styles.equipmentName} numberOfLines={1} ellipsizeMode="tail">
+              {equipment?.name || 'Equipment'}
+            </Text>
+            {openIssueCount > 0 && (
+              <View style={styles.issuePill}>
+                <Ionicons name="alert-circle" size={12} color="#B45309" />
+                <Text style={styles.issuePillText}>{openIssueCount}</Text>
+              </View>
+            )}
           </View>
-        )}
-
-        {/* Undo button for draft */}
-        {isMyDraft && (
-          <TouchableOpacity
-            style={styles.undoIconTouch}
-            onPress={() => onUndoStatus && onUndoStatus(task)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Undo Completion"
-          >
-            <Ionicons name="arrow-undo-outline" size={18} color={colors.dark} />
-          </TouchableOpacity>
-        )}
-      </TouchableOpacity>
+          {taskState !== 'pending' && taskState !== 'overdue' && !isDraftCompleted ? (
+            <TaskStatusChip status={taskState} size="small" />
+          ) : null}
+          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        </TouchableOpacity>
+      </View>
 
       {/* Expanded Details when row is tapped */}
       {isExpanded && (
@@ -262,15 +217,6 @@ export default function TaskCard({
         </View>
       )}
 
-      {/* Modal for action details / issue notes */}
-      <TaskActionModal
-        visible={modalVisible}
-        actionType={actionType}
-        task={task}
-        onClose={() => setModalVisible(false)}
-        onSubmit={handleModalSubmit}
-      />
-
       {/* Lightbox Modal */}
       {lightboxUri && (
         <Modal
@@ -320,12 +266,36 @@ const styles = StyleSheet.create({
     borderColor: '#FCA5A5',
     backgroundColor: '#FFFBFB',
   },
+  checkbox: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: { backgroundColor: colors.primary },
+  checkboxLocked: { opacity: 0.55 },
+  rowTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  issuePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginLeft: 6,
+    backgroundColor: '#FEF3C7',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  issuePillText: { fontSize: 11, fontWeight: '700', color: '#92400E' },
   unitRowMain: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 44,
-    gap: 8,
+    gap: 10,
   },
   equipNameWrap: {
     flex: 1,

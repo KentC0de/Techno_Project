@@ -865,6 +865,91 @@ export async function resolveTaskIssue({ logId, resolution }) {
   return data;
 }
 
+// ---------- Issues (public.task_issues, see docs/issues_migration.sql) ----------
+// An issue is reported separately from task completion: reporting one never completes the task.
+export const ISSUE_STATUS_META = {
+  open: { label: 'Open', tone: 'amber' },
+  in_progress: { label: 'In progress', tone: 'blue' },
+  resolved: { label: 'Resolved', tone: 'green' },
+};
+
+const ISSUE_SELECT = `
+  *,
+  reporter:profiles!task_issues_reported_by_fkey(id, full_name),
+  resolver:profiles!task_issues_resolved_by_fkey(id, full_name),
+  updater:profiles!task_issues_status_updated_by_fkey(id, full_name),
+  worker_group:worker_groups(id, name, color),
+  report:daily_reports(id, status, report_date, worker_group_id),
+  rule:schedule_rules(id, frequency, notes, worker_group_id, equipment:equipment(id, name, area, group:groups(id, name, category:categories(id, code, name))))
+`;
+
+function issueTableError(error) {
+  if (error?.code === '42P01' || /task_issues/.test(error?.message || '')) {
+    return new Error('Issues are not set up yet. Run docs/issues_migration.sql in the Supabase SQL editor.');
+  }
+  return error;
+}
+
+// filters: { groupId, date, status, ruleId, dueDate, reportId }
+export async function fetchIssues(filters = {}) {
+  if (!isConfigured) return [];
+  let q = supabase.from('task_issues').select(ISSUE_SELECT).order('reported_at', { ascending: false });
+  if (filters.groupId) q = q.eq('worker_group_id', filters.groupId);
+  if (filters.date) q = q.eq('due_date', filters.date);
+  if (filters.from) q = q.gte('due_date', filters.from);
+  if (filters.to) q = q.lte('due_date', filters.to);
+  if (filters.status && filters.status !== 'all') q = q.eq('status', filters.status);
+  if (filters.ruleId) q = q.eq('rule_id', filters.ruleId);
+  if (filters.dueDate) q = q.eq('due_date', filters.dueDate);
+  if (filters.reportId) q = q.eq('daily_report_id', filters.reportId);
+  const { data, error } = await q;
+  if (error) throw issueTableError(error);
+  return data || [];
+}
+
+export async function fetchOpenIssueCount() {
+  if (!isConfigured) return 0;
+  const { count, error } = await supabase
+    .from('task_issues')
+    .select('id', { count: 'exact', head: true })
+    .in('status', ['open', 'in_progress']);
+  if (error) return 0; // table may not exist yet
+  return count || 0;
+}
+
+export async function createTaskIssue({ ruleId, dueDate, groupId, description, remarks, photoPaths }) {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+  const text = (description || '').trim();
+  if (!text) throw new Error('Please describe the issue.');
+  const { data: auth } = await supabase.auth.getUser();
+  const { data, error } = await supabase
+    .from('task_issues')
+    .insert({
+      rule_id: ruleId,
+      due_date: dueDate,
+      worker_group_id: groupId || null,
+      description: text,
+      remarks: remarks?.trim() ? remarks.trim() : null,
+      photo_paths: Array.isArray(photoPaths) ? photoPaths.slice(0, 3) : [],
+      reported_by: auth?.user?.id || null,
+      status: 'open',
+    })
+    .select('id')
+    .single();
+  if (error) throw issueTableError(error);
+  return data;
+}
+
+// Admin: change an issue's status and/or remarks.
+export async function updateTaskIssue({ id, status, adminRemarks }) {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+  const patch = {};
+  if (status) patch.status = status;
+  if (adminRemarks !== undefined) patch.admin_remarks = adminRemarks?.trim() ? adminRemarks.trim() : null;
+  const { error } = await supabase.from('task_issues').update(patch).eq('id', id);
+  if (error) throw issueTableError(error);
+}
+
 export async function fetchReportDetailData({ groupId, date, reportId = null }) {
   if (!isConfigured) {
     throw new Error('Supabase is not configured.');
@@ -982,6 +1067,14 @@ export async function fetchReportDetailData({ groupId, date, reportId = null }) 
     (await fetchArchivedOccurrences()).filter((o) => o.due_date === resolvedDate).map((o) => o.rule_id)
   );
 
+  // Issues are separate records; if the issues table is not set up yet the report still loads
+  let issues = [];
+  try {
+    issues = await fetchIssues({ groupId: resolvedGroupId, date: resolvedDate });
+  } catch (_) {
+    issues = [];
+  }
+
   const tasks = dueRules.filter((rule) => {
     // Archived tasks / equipment / overdue dates are hidden, unless a log already exists for that day
     if (logByRuleId.get(rule.id)) return true;
@@ -1003,6 +1096,7 @@ export async function fetchReportDetailData({ groupId, date, reportId = null }) 
       category,
       workerGroup,
       log,
+      issues: issues.filter((i) => i.rule_id === rule.id),
       doneByName: log?.done_by ? profilesMap.get(log.done_by) || 'Worker' : null,
       resolvedByName: log?.issue_resolved_by ? profilesMap.get(log.issue_resolved_by) || 'Admin' : null,
     };
@@ -1014,6 +1108,7 @@ export async function fetchReportDetailData({ groupId, date, reportId = null }) 
     reportDate: resolvedDate,
     workerGroup,
     tasks,
+    issues,
     profilesMap,
   };
 }

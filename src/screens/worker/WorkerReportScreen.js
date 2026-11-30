@@ -29,6 +29,7 @@ import { getTaskState, applyReportStatus } from '../../utils/taskStatus';
 import TaskStatusChip from '../../components/TaskStatusChip';
 import WorkerGroupBadge from '../../components/WorkerGroupBadge';
 import FilterButton from '../../components/FilterButton';
+import IssueStatusChip from '../../components/IssueStatusChip';
 import Pagination from '../../components/Pagination';
 import MiniCalendarModal from '../../components/MiniCalendarModal';
 import { formatDisplayDate } from '../../utils/dateFormat';
@@ -193,6 +194,7 @@ export default function WorkerReportScreen({ route }) {
     [rawTasks, report?.status, selectedDate]
   );
   const profilesMap = detailData?.profilesMap || new Map();
+  const dayIssues = detailData?.issues || [];
 
   // Compute live KPI counts
   const kpi = useMemo(() => {
@@ -208,7 +210,6 @@ export default function WorkerReportScreen({ route }) {
         completed++;
       } else if (state === 'issue') {
         completed++;
-        issues++;
       } else if (state === 'returned') {
         returned++;
         pending++;
@@ -216,17 +217,17 @@ export default function WorkerReportScreen({ route }) {
         pending++;
       }
     }
+    issues = dayIssues.length; // issues now live in task_issues, separate from task status
     return { assigned, completed, pending, issues, returned };
-  }, [tasks, todayStr]);
+  }, [tasks, todayStr, dayIssues.length]);
 
-  const filteredTasks = useMemo(() => {
-    if (statusFilter === 'all') return tasks;
-    return tasks.filter((t) => {
-      const state = getTaskState(t.due_date, t.log, todayStr);
-      if (statusFilter === 'pending') return state === 'pending' || state === 'overdue';
-      return state === statusFilter;
-    });
-  }, [tasks, statusFilter, todayStr]);
+  const isTaskCompleted = (t) => {
+    const st = getTaskState(t.due_date, t.log, todayStr);
+    return st === 'completed' || st === 'submitted' || st === 'done' || st === 'issue';
+  };
+  const completedTasks = useMemo(() => tasks.filter(isTaskCompleted), [tasks, todayStr]);
+  const notCompletedTasks = useMemo(() => tasks.filter((t) => !isTaskCompleted(t)), [tasks, todayStr]);
+  const filteredTasks = tasks;
 
   // Past days (last 14) with draft tasks and no submitted/reviewed report
   const notYetReportedDays = useMemo(() => {
@@ -293,6 +294,36 @@ export default function WorkerReportScreen({ route }) {
     ? profilesMap.get(report.submitted_by) || 'Teammate'
     : null;
 
+  const renderTaskRow = (t) => {
+    const state = getTaskState(t.due_date, t.log, todayStr);
+    const isFlagged = state === 'returned';
+    return (
+      <View key={t.id} style={[styles.taskRowCard, isFlagged && styles.taskRowCardReturned]}>
+        <View style={styles.taskRowTop}>
+          <Text style={styles.taskEquipName} numberOfLines={1}>
+            {t.equipment?.name || 'Equipment'}
+          </Text>
+          <TaskStatusChip status={state === 'issue' ? 'completed' : state} size="small" />
+        </View>
+        {t.log ? (
+          <Text style={styles.taskMeta}>
+            Recorded by {t.doneByName || 'Worker'}
+            {t.log.done_at ? ` \u2022 ${formatTime(t.log.done_at)}` : ''}
+          </Text>
+        ) : (
+          <Text style={styles.taskNotDone}>Not completed</Text>
+        )}
+        {t.log?.notes ? <Text style={styles.taskNote}>Note: {t.log.notes}</Text> : null}
+        {isFlagged && t.log?.review_note ? (
+          <Text style={styles.taskReturnNote}>Admin remark: {t.log.review_note}</Text>
+        ) : null}
+        {Array.isArray(t.log?.photo_paths) && t.log.photo_paths.length > 0 ? (
+          <ReportTaskPhotoThumbs paths={t.log.photo_paths} onSelectPhoto={setActivePhotoUrl} />
+        ) : null}
+      </View>
+    );
+  };
+
   const handleOpenSubmitPreview = (targetDate = selectedDate) => {
     if (targetDate !== selectedDate) {
       setSelectedDate(targetDate);
@@ -320,7 +351,7 @@ export default function WorkerReportScreen({ route }) {
 
     runAction({
       confirm: {
-        title: isReturned ? 'Resubmit Daily Report?' : 'Submit Daily Report?',
+        title: isReturned ? 'Resubmit Daily Group Report?' : 'Submit Daily Group Report?',
         message: `Submit the daily report for ${myGroup?.name || 'your group'}? ${kpi.completed} completed, ${kpi.pending} pending, ${kpi.issues} issue. You cannot edit these tasks after submitting.`,
         details,
         confirmText: isReturned ? 'Resubmit Report' : 'Submit Report',
@@ -491,80 +522,60 @@ export default function WorkerReportScreen({ route }) {
           >
             <Ionicons name="send-outline" size={18} color={colors.white} />
             <Text style={styles.submitBtnText}>
-              {isReturned ? 'Resubmit report' : 'Review & Submit Report'}
+              {isReturned ? 'Resubmit Daily Group Report' : 'Submit Daily Group Report'}
             </Text>
           </TouchableOpacity>
         )}
 
-        {/* Tasks in this report with Filter button */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionTitle}>Tasks in this report ({filteredTasks.length})</Text>
-          <FilterButton
-            sections={[
-              {
-                key: 'status',
-                label: 'Status',
-                options: [
-                  { value: 'all', label: `All (${tasks.length})` },
-                  { value: 'completed', label: 'Completed' },
-                  { value: 'pending', label: 'Pending' },
-                  { value: 'issue', label: 'Issues' },
-                ],
-              },
-            ]}
-            value={{ status: statusFilter }}
-            onChange={(val) => setStatusFilter(val.status ?? 'all')}
-            resultCount={filteredTasks.length}
-            showChips={false}
-            compact
-          />
-        </View>
         {detailLoading ? (
           <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 12 }} />
-        ) : filteredTasks.length === 0 ? (
+        ) : tasks.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptySub}>No tasks found for {formatDisplayDate(selectedDate)}.</Text>
           </View>
         ) : (
-          filteredTasks.map((t) => {
-            const state = getTaskState(t.due_date, t.log, todayStr);
-            const isFlagged = state === 'returned';
-            return (
-              <View
-                key={t.id}
-                style={[styles.taskRowCard, isFlagged && styles.taskRowCardReturned]}
-              >
-                <View style={styles.taskRowTop}>
-                  <Text style={styles.taskEquipName} numberOfLines={1}>
-                    {t.equipment?.name || 'Equipment'}
-                  </Text>
-                  <TaskStatusChip status={state} size="small" />
-                </View>
-                {t.log ? (
+          <>
+            <Text style={styles.sectionTitle}>Completed tasks ({completedTasks.length})</Text>
+            {completedTasks.length === 0 ? (
+              <Text style={styles.taskNotDone}>No tasks ticked yet.</Text>
+            ) : (
+              completedTasks.map(renderTaskRow)
+            )}
+
+            <Text style={[styles.sectionTitle, { marginTop: 14 }]}>
+              Not completed tasks ({notCompletedTasks.length})
+            </Text>
+            {notCompletedTasks.length === 0 ? (
+              <Text style={styles.taskNotDone}>Every task is completed.</Text>
+            ) : (
+              notCompletedTasks.map(renderTaskRow)
+            )}
+
+            <Text style={[styles.sectionTitle, { marginTop: 14 }]}>Issues reported ({dayIssues.length})</Text>
+            {dayIssues.length === 0 ? (
+              <Text style={styles.taskNotDone}>No issues reported for this day.</Text>
+            ) : (
+              dayIssues.map((i) => (
+                <View key={i.id} style={[styles.taskRowCard, { borderColor: '#F59E0B' }]}>
+                  <View style={styles.taskRowTop}>
+                    <Text style={styles.taskEquipName} numberOfLines={1}>
+                      {i.rule?.equipment?.name || 'Task'}
+                    </Text>
+                    <IssueStatusChip status={i.status} />
+                  </View>
+                  <Text style={styles.taskNote}>{i.description}</Text>
+                  {i.remarks ? <Text style={styles.taskMeta}>Remarks: {i.remarks}</Text> : null}
                   <Text style={styles.taskMeta}>
-                    Recorded by {t.doneByName || 'Worker'}
-                    {t.log.done_at ? ` • ${formatTime(t.log.done_at)}` : ''}
+                    {i.reporter?.full_name || 'Worker'}
+                    {i.reported_at ? ` \u2022 ${formatTime(i.reported_at)}` : ''}
                   </Text>
-                ) : (
-                  <Text style={styles.taskNotDone}>Not done yet</Text>
-                )}
-                {t.log?.notes ? (
-                  <Text style={styles.taskNote}>Note: {t.log.notes}</Text>
-                ) : null}
-                {isFlagged && t.log?.review_note ? (
-                  <Text style={styles.taskReturnNote}>
-                    Admin remark: {t.log.review_note}
-                  </Text>
-                ) : null}
-                {Array.isArray(t.log?.photo_paths) && t.log.photo_paths.length > 0 ? (
-                  <ReportTaskPhotoThumbs
-                    paths={t.log.photo_paths}
-                    onSelectPhoto={setActivePhotoUrl}
-                  />
-                ) : null}
-              </View>
-            );
-          })
+                  {Array.isArray(i.photo_paths) && i.photo_paths.length > 0 ? (
+                    <ReportTaskPhotoThumbs paths={i.photo_paths} onSelectPhoto={setActivePhotoUrl} />
+                  ) : null}
+                </View>
+              ))
+            )}
+          </>
         )}
 
         {/* Not yet reported */}
@@ -686,7 +697,7 @@ export default function WorkerReportScreen({ route }) {
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
-              {isReturned ? 'Resubmit Daily Report' : 'Submit Daily Report'}
+              {isReturned ? 'Resubmit Daily Group Report' : 'Submit Daily Group Report'}
             </Text>
             <Text style={styles.modalSub}>
               {myGroup?.name} • {formatDisplayDate(selectedDate)}

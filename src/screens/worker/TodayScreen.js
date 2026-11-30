@@ -22,6 +22,7 @@ import {
   fetchScheduleRules,
   fetchTaskLogs,
   upsertTaskLog,
+  fetchIssues,
   undoTaskLog,
   getSavedWorkerSelection,
   fetchCategories,
@@ -312,6 +313,23 @@ export default function TodayScreen({ navigation, route }) {
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 10;
 
+  // Issues reported in the visible window, shown as a small indicator on each task
+  const { data: windowIssues = [] } = useQuery({
+    queryKey: ['task_issues', 'window', user?.id, pastWindowStart, futureWindowEnd],
+    queryFn: () => fetchIssues({ from: pastWindowStart, to: futureWindowEnd }),
+    enabled: !!user?.id,
+    staleTime: 15 * 1000,
+  });
+  const issueCountByTask = useMemo(() => {
+    const m = {};
+    windowIssues.forEach((i) => {
+      if (i.status === 'resolved') return;
+      const k = `${i.rule_id}|${i.due_date}`;
+      m[k] = (m[k] || 0) + 1;
+    });
+    return m;
+  }, [windowIssues]);
+
   // Collapsible overdue section (collapsed by default)
   const [overdueExpanded, setOverdueExpanded] = useState(false);
 
@@ -403,6 +421,45 @@ export default function TodayScreen({ navigation, route }) {
     // Issue report (called from TaskActionModal with required note)
     await updateLogMutation.mutateAsync({ task, status: 'issue', note, photos });
     toast.success('Issue reported');
+  };
+
+  // Checkbox: only a temporary (draft) state. Nothing is submitted here.
+  const handleToggleComplete = async (task) => {
+    if (mutatingRuleId) return; // ignore taps while a change is saving
+    const isChecked = task.log?.status === 'draft';
+    if (!isChecked) {
+      try {
+        await updateLogMutation.mutateAsync({ task, status: 'completed', note: null });
+      } catch (_) {
+        // error toast handled in mutation onError
+      }
+      return;
+    }
+    try {
+      setMutatingRuleId(task.rule_id);
+      if (isConfigured && supabase) {
+        const { error: delErr } = await supabase
+          .from('task_logs')
+          .delete()
+          .eq('rule_id', task.rule_id)
+          .eq('due_date', task.due_date)
+          .eq('status', 'draft');
+        if (delErr) throw delErr;
+      } else {
+        await undoTaskLog(task.rule_id, task.due_date);
+      }
+      ['task_logs', 'taskLogs', 'daily_report_detail', 'daily_reports'].forEach((k) =>
+        queryClient.invalidateQueries({ queryKey: [k] })
+      );
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update task.');
+    } finally {
+      setMutatingRuleId(null);
+    }
+  };
+
+  const handleOpenTask = (task) => {
+    navigation.navigate('WorkerTaskDetail', { ruleId: task.rule_id, dueDate: task.due_date });
   };
 
   const handleUndoStatus = (task) => {
@@ -945,8 +1002,9 @@ export default function TodayScreen({ navigation, route }) {
                       <TaskCard
                         key={`overdue-${task.id}`}
                         task={task}
-                        onUpdateStatus={handleUpdateStatus}
-                        onUndoStatus={handleUndoStatus}
+                        onToggleComplete={handleToggleComplete}
+                        openIssueCount={issueCountByTask[`${task.rule_id}|${task.due_date}`] || 0}
+                        onOpen={handleOpenTask}
                         currentUserId={user?.id}
                       />
                     ))}
@@ -1098,8 +1156,9 @@ export default function TodayScreen({ navigation, route }) {
                             <View style={{ flex: 1 }}>
                               <TaskCard
                                 task={task}
-                                onUpdateStatus={handleUpdateStatus}
-                                onUndoStatus={handleUndoStatus}
+                                onToggleComplete={handleToggleComplete}
+                        openIssueCount={issueCountByTask[`${task.rule_id}|${task.due_date}`] || 0}
+                                onOpen={handleOpenTask}
                                 currentUserId={user?.id}
                                 profileMap={profileMap}
                               />
@@ -1129,19 +1188,17 @@ export default function TodayScreen({ navigation, route }) {
       </ScrollView>
 
       {/* Sticky submit: the single next step once tasks are recorded */}
-      {!selectMode && (taskCounts.completed + taskCounts.issue) > 0 && (
+      {!selectMode && (
         <View style={styles.submitBar}>
           <TouchableOpacity
             style={styles.submitBarBtn}
-            onPress={() => navigation.navigate('WorkerReportTab')}
+            onPress={() => navigation.navigate('WorkerReportTab', { reportDate: currentDateStr })}
             activeOpacity={0.85}
             {...a11yRole('button')}
-            accessibilityLabel="Submit report"
+            accessibilityLabel="Review Daily Group Report"
           >
-            <Ionicons name="paper-plane-outline" size={18} color={colors.white} />
-            <Text style={styles.submitBarBtnText}>
-              Submit report ({taskCounts.completed + taskCounts.issue})
-            </Text>
+            <Ionicons name="clipboard-outline" size={18} color={colors.white} />
+            <Text style={styles.submitBarBtnText}>Review Daily Group Report</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -1220,7 +1277,7 @@ export default function TodayScreen({ navigation, route }) {
             activeOpacity={0.85}
             {...a11yRole('button')}
           >
-            <Text style={styles.stickyReportBtnText}>Review and submit report</Text>
+            <Text style={styles.stickyReportBtnText}>Review Daily Group Report</Text>
           </TouchableOpacity>
         </View>
       ) : null}

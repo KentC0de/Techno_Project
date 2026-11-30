@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { useSidebar } from '../context/SidebarContext';
 import { useSubmittedReportsCount } from '../hooks/useSubmittedReportsCount';
-import { fetchScheduleRules, fetchTaskLogs } from '../lib/dataService';
+import { fetchScheduleRules, fetchTaskLogs, fetchOpenIssueCount } from '../lib/dataService';
 import {
   formatDate,
   getWorkWeek,
@@ -38,6 +38,7 @@ const ROUTE_LABELS = {
   SiteMap: 'Site Map • Kirahon',
   Users: 'User Roles • Kirahon',
   ActivityLogs: 'Activity Logs • Kirahon',
+  Issues: 'Issues • Kirahon',
   WorkerToday: 'Worker View • Kirahon',
   ChooseWork: 'My System • Kirahon',
 };
@@ -53,6 +54,7 @@ const NAV_ICONS = {
   'people-outline': 'users',
   'hardware-chip-outline': 'tool',
   'receipt-outline': 'list',
+  'alert-circle-outline': 'alert-circle',
   'settings-outline': 'settings',
   'today-outline': 'check-square',
 };
@@ -99,6 +101,14 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
 
   const { count: submittedReportsCount } = useSubmittedReportsCount({ enabled: isAdmin });
 
+  const { data: openIssueCount = 0 } = useQuery({
+    queryKey: ['task_issues', 'open_count'],
+    queryFn: fetchOpenIssueCount,
+    enabled: isAdmin,
+    staleTime: 30 * 1000,
+    refetchInterval: 60 * 1000,
+  });
+
   // Today's due tasks & Overdue tasks count
   const { todayDueCount, overdueCount, weekPerformanceRate } = useMemo(() => {
     if (!rules || rules.length === 0) {
@@ -135,6 +145,14 @@ export default function WebSidebar({ activeRoute, onNavigate, onClose }) {
       icon: 'document-text-outline',
       badge: submittedReportsCount > 0 ? (submittedReportsCount > 99 ? '99+' : submittedReportsCount) : null,
       badgeColor: shell.accent,
+    },
+    {
+      id: 'issues',
+      key: 'Issues',
+      label: 'Issues',
+      icon: 'alert-circle-outline',
+      badge: openIssueCount > 0 ? (openIssueCount > 99 ? '99+' : openIssueCount) : null,
+      badgeColor: '#F59E0B',
     },
     { id: 'site-map', key: 'SiteMap', label: 'Site Map', icon: 'map-outline' },
     {

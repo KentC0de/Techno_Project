@@ -15,6 +15,8 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 import AuthInput from '../../components/AuthInput';
 import PrimaryButton from '../../components/PrimaryButton';
+import AuthHeroHeader from '../../components/AuthHeroHeader';
+import { AUTH_BG } from '../../utils/authTheme';
 import { colors } from '../../theme';
 
 function isValidEmail(e) {
@@ -129,95 +131,85 @@ export default function WorkerSignUpScreen({ navigation }) {
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          bounces={false}
         >
-          {/* Back button */}
-          <TouchableOpacity
-            style={styles.backCircle}
-            onPress={() => navigation.goBack()}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Ionicons name="chevron-back" size={20} color={colors.dark} />
-          </TouchableOpacity>
+          <AuthHeroHeader
+            title={'Create your\naccount'}
+            onBack={() => navigation.goBack()}
+            rightLabel="Sign in"
+            onRightPress={() => navigation.navigate('WorkerLogin')}
+          />
 
-          <Text style={styles.title}>Create Account</Text>
-          <Text style={styles.subtitle}>
-            Create a new account to see your assigned maintenance tasks.
-          </Text>
+          <View style={styles.body}>
+            <Text style={styles.heading}>Register</Text>
 
-          {/* Global error */}
-          {globalError ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{globalError}</Text>
+            {globalError ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{globalError}</Text>
+              </View>
+            ) : null}
+
+            <AuthInput
+              variant="pill"
+              placeholder="Full name"
+              value={fullName}
+              onChangeText={(t) => { setFullName(t); setErrors((p) => ({ ...p, fullName: '' })); }}
+              autoCapitalize="words"
+              textContentType="name"
+              returnKeyType="next"
+              error={errors.fullName}
+            />
+            <AuthInput
+              variant="pill"
+              placeholder="Email address"
+              value={email}
+              onChangeText={(t) => { setEmail(t); setErrors((p) => ({ ...p, email: '' })); }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
+              error={errors.email}
+            />
+            <AuthInput
+              variant="pill"
+              placeholder="Password"
+              value={password}
+              onChangeText={(t) => { setPassword(t); setErrors((p) => ({ ...p, password: '' })); }}
+              secureTextEntry
+              autoComplete="new-password"
+              textContentType="newPassword"
+              returnKeyType="next"
+              error={errors.password}
+            />
+            <AuthInput
+              variant="pill"
+              placeholder="Confirm password"
+              value={confirm}
+              onChangeText={(t) => { setConfirm(t); setErrors((p) => ({ ...p, confirm: '' })); }}
+              secureTextEntry
+              autoComplete="new-password"
+              textContentType="newPassword"
+              returnKeyType="go"
+              onSubmitEditing={handleSignUp}
+              error={errors.confirm}
+            />
+
+            <PrimaryButton
+              title="Register"
+              onPress={handleSignUp}
+              loading={loading}
+              disabled={loading}
+              shape="rounded"
+              style={styles.btn}
+            />
+
+            <View style={styles.signInRow}>
+              <Text style={styles.signInText}>Already have an account? </Text>
+              <TouchableOpacity onPress={() => navigation.navigate('WorkerLogin')}>
+                <Text style={[styles.signInText, styles.link, { fontWeight: '700' }]}>Sign in</Text>
+              </TouchableOpacity>
             </View>
-          ) : null}
-
-          {/* Inputs */}
-          <AuthInput
-            variant="pill"
-            leftIcon="person-outline"
-            placeholder="Full name"
-            value={fullName}
-            onChangeText={(t) => { setFullName(t); setErrors((p) => ({ ...p, fullName: '' })); }}
-            autoCapitalize="words"
-            textContentType="name"
-            returnKeyType="next"
-            error={errors.fullName}
-          />
-          <AuthInput
-            variant="pill"
-            leftIcon="mail-outline"
-            placeholder="Email address"
-            value={email}
-            onChangeText={(t) => { setEmail(t); setErrors((p) => ({ ...p, email: '' })); }}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            textContentType="emailAddress"
-            returnKeyType="next"
-            error={errors.email}
-          />
-          <AuthInput
-            variant="pill"
-            leftIcon="lock-closed-outline"
-            placeholder="Password"
-            value={password}
-            onChangeText={(t) => { setPassword(t); setErrors((p) => ({ ...p, password: '' })); }}
-            secureTextEntry
-            autoComplete="new-password"
-            textContentType="newPassword"
-            returnKeyType="next"
-            error={errors.password}
-          />
-          <AuthInput
-            variant="pill"
-            leftIcon="lock-closed-outline"
-            placeholder="Confirm Password"
-            value={confirm}
-            onChangeText={(t) => { setConfirm(t); setErrors((p) => ({ ...p, confirm: '' })); }}
-            secureTextEntry
-            autoComplete="new-password"
-            textContentType="newPassword"
-            returnKeyType="go"
-            onSubmitEditing={handleSignUp}
-            error={errors.confirm}
-          />
-
-          <PrimaryButton
-            title="Create Account"
-            onPress={handleSignUp}
-            loading={loading}
-            disabled={loading}
-            shape="pill"
-            style={styles.btn}
-          />
-
-          <View style={styles.signInRow}>
-            <Text style={styles.signInText}>Already have an account? </Text>
-            <TouchableOpacity onPress={() => navigation.navigate('WorkerLogin')}>
-              <Text style={[styles.signInText, styles.link, { fontWeight: '700' }]}>
-                Sign In here
-              </Text>
-            </TouchableOpacity>
           </View>
         </ScrollView>
       </TouchableWithoutFeedback>
@@ -226,42 +218,10 @@ export default function WorkerSignUpScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: '#F3F4F6' },
-  scroll: {
-    flexGrow: 1,
-    paddingHorizontal: 28,
-    paddingTop: 56,
-    paddingBottom: 48,
-  },
-  backCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: colors.dark,
-    textAlign: 'center',
-    marginBottom: 10,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#9CA3AF',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 28,
-    paddingHorizontal: 8,
-  },
+  flex: { flex: 1, backgroundColor: AUTH_BG },
+  scroll: { flexGrow: 1 },
+  body: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 40 },
+  heading: { fontSize: 24, fontWeight: '800', color: '#202B3C', marginBottom: 18 },
   errorBox: {
     borderLeftWidth: 4,
     borderLeftColor: colors.primary,
@@ -269,21 +229,12 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 8,
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  errorText: {
-    fontSize: 13,
-    color: colors.dark,
-    fontWeight: '600',
-    lineHeight: 18,
-  },
-  btn: { marginTop: 8, marginBottom: 20 },
-  signInRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  signInText: { fontSize: 14, color: '#9CA3AF' },
+  errorText: { fontSize: 13, color: colors.dark, fontWeight: '600', lineHeight: 18 },
+  btn: { marginTop: 8, marginBottom: 22 },
+  signInRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
+  signInText: { fontSize: 14, color: '#64748B' },
   link: { color: colors.primary, fontSize: 14, fontWeight: '600' },
 
   // Success state

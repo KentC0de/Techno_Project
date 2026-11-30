@@ -21,6 +21,7 @@ export default function FilterButton({
   onChange,
   resultCount,
   resultLabel = 'tasks',
+  showChips = true, // set false when the screen shows its own chip row
   defaults = null, // optional: default value per section key (e.g. { activity: 'module', cycle: 1 })
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -176,7 +177,7 @@ export default function FilterButton({
           </TouchableOpacity>
         </View>
 
-        {activeChips.length > 0 && (
+        {showChips && activeChips.length > 0 && (
           <View style={styles.activeChipsRow}>
             {visibleChips.map((chip) => (
               <View key={chip.key} style={styles.activeChip}>

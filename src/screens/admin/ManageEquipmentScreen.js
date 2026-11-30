@@ -337,32 +337,6 @@ export default function ManageEquipmentScreen({ navigation }) {
     return Array.from(map.values()).sort((a, b) => (a.group.item_no || 0) - (b.group.item_no || 0));
   }, [pagedEq]);
 
-  // Dev diagnostic logging
-  useEffect(() => {
-    if (__DEV__) {
-      console.log('[ManageEquipmentScreen Dev Diagnostics]', {
-        totalCategories: categories.length,
-        totalGroups: allGroups.length,
-        totalEquipment: equipmentList.length,
-        selectedSystem,
-        countInSelectedSystem: countsPerCategory[selectedSystem] || 0,
-        searchQuery: searchQuery || '(none)',
-        filteredCount: filteredEq.length,
-        groupsRendered: groupedEquipment.length,
-        detectedDuplicates: duplicatesReport.total,
-      });
-    }
-  }, [
-    categories.length,
-    allGroups.length,
-    equipmentList.length,
-    selectedSystem,
-    countsPerCategory,
-    searchQuery,
-    filteredEq.length,
-    groupedEquipment.length,
-    duplicatesReport.total,
-  ]);
 
   const openAddEquipment = () => {
     setEditingEq(null);

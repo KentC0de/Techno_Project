@@ -14,6 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import AuthInput from '../../components/AuthInput';
 import PrimaryButton from '../../components/PrimaryButton';
+import AuthHeroHeader from '../../components/AuthHeroHeader';
+import { AUTH_BG } from '../../utils/authTheme';
 import { colors } from '../../theme';
 
 export default function WorkerLoginScreen({ navigation }) {
@@ -52,97 +54,85 @@ export default function WorkerLoginScreen({ navigation }) {
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          bounces={false}
         >
-          {/* Logo */}
-          <View style={styles.logoRow}>
-            <View style={styles.logoBox}>
-              <Ionicons name="sunny" size={30} color="#142D4E" />
-            </View>
-            <Text style={styles.logoText}>KIRAHON</Text>
-            <Text style={styles.logoSub}>SOLAR POWER PLANT</Text>
-          </View>
-
-          {/* Title block */}
-          <Text style={styles.title}>Log in</Text>
-          <Text style={styles.subtitle}>
-            Enter your email and password to securely access your tasks and schedule.
-          </Text>
-
-          {/* Error banner */}
-          {error ? (
-            <View style={styles.errorBox}>
-              <Ionicons name="alert-circle" size={16} color="#DC2626" style={{ marginRight: 8, marginTop: 1 }} />
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
-
-          {/* Inputs */}
-          <AuthInput
-            variant="pill"
-            leftIcon="mail-outline"
-            placeholder="Email address"
-            value={email}
-            hasError={Boolean(error)}
-            onChangeText={(t) => { setEmail(t); setError(''); }}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            textContentType="emailAddress"
-            returnKeyType="next"
-          />
-          <AuthInput
-            variant="pill"
-            leftIcon="lock-closed-outline"
-            placeholder="Password"
-            value={password}
-            hasError={Boolean(error)}
-            onChangeText={(t) => { setPassword(t); setError(''); }}
-            secureTextEntry
-            autoComplete="current-password"
-            textContentType="password"
-            returnKeyType="go"
-            onSubmitEditing={handleLogin}
+          <AuthHeroHeader
+            title={'Sign in to\nContinue'}
+            onBack={navigation?.canGoBack && navigation.canGoBack() ? () => navigation.goBack() : null}
+            rightLabel="Sign up"
+            onRightPress={() => navigation.navigate('WorkerSignUp')}
           />
 
-          {/* Remember me + Forgot Password row */}
-          <View style={styles.rememberRow}>
-            <TouchableOpacity
-              style={styles.checkRow}
-              onPress={() => setRememberMe(!rememberMe)}
-              activeOpacity={0.7}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
-                {rememberMe && <Ionicons name="checkmark" size={12} color={colors.white} />}
+          <View style={styles.body}>
+            <Text style={styles.heading}>Sign in</Text>
+
+            {error ? (
+              <View style={styles.errorBox}>
+                <Ionicons name="alert-circle" size={16} color="#DC2626" style={{ marginRight: 8, marginTop: 1 }} />
+                <Text style={styles.errorText}>{error}</Text>
               </View>
-              <Text style={styles.rememberText}>Remember me</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => navigation.navigate('ForgotPassword')}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Text style={styles.link}>Forgot Password</Text>
-            </TouchableOpacity>
-          </View>
+            ) : null}
 
-          {/* Primary button */}
-          <PrimaryButton
-            title="Login"
-            onPress={handleLogin}
-            loading={loading}
-            disabled={loading}
-            shape="pill"
-            style={styles.btn}
-          />
+            <AuthInput
+              variant="pill"
+              placeholder="Enter your email"
+              value={email}
+              hasError={Boolean(error)}
+              onChangeText={(t) => { setEmail(t); setError(''); }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
+            />
+            <AuthInput
+              variant="pill"
+              placeholder="Enter your password"
+              value={password}
+              hasError={Boolean(error)}
+              onChangeText={(t) => { setPassword(t); setError(''); }}
+              secureTextEntry
+              autoComplete="current-password"
+              textContentType="password"
+              returnKeyType="go"
+              onSubmitEditing={handleLogin}
+            />
 
-          {/* Sign up link */}
-          <View style={styles.signUpRow}>
-            <Text style={styles.signUpText}>Don't have an account? </Text>
-            <TouchableOpacity onPress={() => navigation.navigate('WorkerSignUp')}>
-              <Text style={[styles.signUpText, styles.link, { fontWeight: '700' }]}>
-                Sign Up here
-              </Text>
-            </TouchableOpacity>
+            <View style={styles.rememberRow}>
+              <TouchableOpacity
+                style={styles.checkRow}
+                onPress={() => setRememberMe(!rememberMe)}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
+                  {rememberMe && <Ionicons name="checkmark" size={12} color={colors.white} />}
+                </View>
+                <Text style={styles.rememberText}>Remember me</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('ForgotPassword')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.link}>Forgot password?</Text>
+              </TouchableOpacity>
+            </View>
+
+            <PrimaryButton
+              title="Sign in"
+              onPress={handleLogin}
+              loading={loading}
+              disabled={loading}
+              shape="rounded"
+              style={styles.btn}
+            />
+
+            <View style={styles.signUpRow}>
+              <Text style={styles.signUpText}>Don't have an account? </Text>
+              <TouchableOpacity onPress={() => navigation.navigate('WorkerSignUp')}>
+                <Text style={[styles.signUpText, styles.link, { fontWeight: '700' }]}>Sign up</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </ScrollView>
       </TouchableWithoutFeedback>
@@ -151,57 +141,10 @@ export default function WorkerLoginScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-    backgroundColor: '#F3F4F6',
-  },
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 28,
-    paddingVertical: 48,
-  },
-  logoRow: {
-    alignItems: 'center',
-    marginBottom: 32,
-  },
-  logoBox: {
-    width: 56,
-    height: 56,
-    borderRadius: 14,
-    backgroundColor: '#F4C542',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-    elevation: 3,
-  },
-  logoText: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#142D4E',
-    letterSpacing: 3,
-  },
-  logoSub: {
-    fontSize: 10,
-    color: '#64748B',
-    letterSpacing: 3,
-    marginTop: 2,
-  },
-  title: {
-    fontSize: 30,
-    fontWeight: '800',
-    color: colors.dark,
-    textAlign: 'center',
-    marginBottom: 10,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#9CA3AF',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 28,
-    paddingHorizontal: 8,
-  },
+  flex: { flex: 1, backgroundColor: AUTH_BG },
+  scroll: { flexGrow: 1 },
+  body: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 40 },
+  heading: { fontSize: 24, fontWeight: '800', color: '#202B3C', marginBottom: 18 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -210,61 +153,32 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 8,
-    marginBottom: 16,
+    borderRadius: 10,
+    marginBottom: 14,
   },
-  errorText: {
-    fontSize: 13,
-    color: '#DC2626',
-    fontWeight: '600',
-    lineHeight: 18,
-    flex: 1,
-  },
+  errorText: { fontSize: 13, color: '#DC2626', fontWeight: '600', lineHeight: 18, flex: 1 },
   rememberRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 24,
-    marginTop: 4,
+    marginTop: 2,
+    marginBottom: 18,
   },
-  checkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   checkbox: {
     width: 18,
     height: 18,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderColor: '#9CA3AF',
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#94A3B8',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
   },
-  checkboxChecked: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  rememberText: {
-    fontSize: 13,
-    color: colors.dark,
-  },
-  link: {
-    color: colors.primary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  btn: {
-    marginBottom: 20,
-  },
-  signUpRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  signUpText: {
-    fontSize: 14,
-    color: '#9CA3AF',
-  },
+  checkboxChecked: { backgroundColor: colors.primary, borderColor: colors.primary },
+  rememberText: { fontSize: 13, color: '#475569' },
+  link: { color: colors.primary, fontSize: 13, fontWeight: '600' },
+  btn: { marginBottom: 24 },
+  signUpRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
+  signUpText: { fontSize: 14, color: '#64748B' },
 });
-

@@ -15,6 +15,7 @@ import AuthInput from '../../components/AuthInput';
 import PrimaryButton from '../../components/PrimaryButton';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '../../theme';
+import { AUTH_GRADIENT, AUTH_OVERLAY_OPACITY } from '../../utils/authTheme';
 import { LinearGradient } from 'expo-linear-gradient';
 
 // Try to load the solar background image — fall back gracefully if missing
@@ -138,10 +139,10 @@ export default function AdminLoginScreen({ navigation, route }) {
           )}
           {/* Linear gradient overlay (or fallback if image missing) */}
           <LinearGradient
-            colors={['#142D4E', '#2563A6']}
+            colors={AUTH_GRADIENT}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={[StyleSheet.absoluteFill, { opacity: loginBg ? 0.6 : 1 }]}
+            style={[StyleSheet.absoluteFill, { opacity: loginBg ? AUTH_OVERLAY_OPACITY : 1 }]}
           />
           {/* Diagonal slice on the right edge */}
           <View style={styles.diagonalSlice} />

@@ -55,6 +55,47 @@ import WorkerNotificationsModal from '../../components/WorkerNotificationsModal'
 import { useNotificationsContext } from '../../context/NotificationsProvider';
 import { colors, layout } from '../../theme';
 
+const STATUS_FILTER_LABELS = {
+  pending: 'Pending',
+  completed: 'Completed',
+  issue: 'Issues',
+  submitted: 'Submitted',
+  returned: 'Returned',
+};
+
+function ActiveFilterChip({ label, onRemove }) {
+  return (
+    <View style={filterChipStyles.chip}>
+      <Text style={filterChipStyles.text} numberOfLines={1}>
+        {label}
+      </Text>
+      <TouchableOpacity
+        onPress={onRemove}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityLabel={`Remove filter ${label}`}
+      >
+        <Ionicons name="close" size={14} color="#1C5089" />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const filterChipStyles = StyleSheet.create({
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: 200,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#EAF2FA',
+    borderWidth: 1,
+    borderColor: '#C9DCF0',
+  },
+  text: { fontSize: 13, fontWeight: '600', color: '#1C5089', flexShrink: 1 },
+});
+
 export default function TodayScreen({ navigation, route }) {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -110,7 +151,7 @@ export default function TodayScreen({ navigation, route }) {
     error: rulesError,
     refetch: refetchRules,
   } = useQuery({
-    queryKey: ['schedule_rules', user?.id, selection.categoryId, selection.area, currentDateStr],
+    queryKey: ['schedule_rules', user?.id],
     queryFn: () => fetchScheduleRules(),
     enabled: !!user?.id,
     staleTime: 15 * 1000,
@@ -124,7 +165,7 @@ export default function TodayScreen({ navigation, route }) {
     error: logsError,
     refetch: refetchLogs,
   } = useQuery({
-    queryKey: ['task_logs', user?.id, pastWindowStart, futureWindowEnd, currentDateStr],
+    queryKey: ['task_logs', user?.id, pastWindowStart, futureWindowEnd],
     queryFn: () => fetchTaskLogs(pastWindowStart, futureWindowEnd),
     enabled: !!user?.id,
     staleTime: 15 * 1000,
@@ -142,23 +183,6 @@ export default function TodayScreen({ navigation, route }) {
     () => Object.fromEntries((groupReports || []).map((r) => [r.report_date, r.status])),
     [groupReports]
   );
-
-  // Diagnostics only: how many tasks the database holds for my group, before any hiding.
-  // If this is higher than "Raw Rules returned", the tasks exist but are hidden
-  // (equipment inactive/archived, or the database blocks the worker from reading them).
-  const { data: groupRuleProbe } = useQuery({
-    queryKey: ['worker_group_rule_probe', myGroupId],
-    queryFn: async () => {
-      if (!isConfigured || !supabase) return null;
-      const { count, error: probeErr } = await supabase
-        .from('schedule_rules')
-        .select('id', { count: 'exact', head: true })
-        .eq('worker_group_id', myGroupId);
-      return probeErr ? `error: ${probeErr.message}` : count;
-    },
-    enabled: !!myGroupId,
-    staleTime: 15 * 1000,
-  });
 
   const loading = rulesLoading || logsLoading;
   const error = rulesError?.message || logsError?.message || null;
@@ -311,12 +335,12 @@ export default function TodayScreen({ navigation, route }) {
     onMutate: async ({ task, status, note, photos }) => {
       setMutatingRuleId(task.rule_id);
       await queryClient.cancelQueries({ queryKey: ['task_logs'] });
-      const previousLogs = queryClient.getQueryData(['task_logs', user?.id, pastWindowStart, futureWindowEnd, currentDateStr]);
+      const previousLogs = queryClient.getQueryData(['task_logs', user?.id, pastWindowStart, futureWindowEnd]);
 
       const targetResult = status === 'issue' ? 'issue' : 'completed';
 
       queryClient.setQueryData(
-        ['task_logs', user?.id, pastWindowStart, futureWindowEnd, currentDateStr],
+        ['task_logs', user?.id, pastWindowStart, futureWindowEnd],
         (old = []) => {
           const filtered = old.filter(
             (l) => !(l.rule_id === task.rule_id && l.due_date === task.due_date)
@@ -343,7 +367,7 @@ export default function TodayScreen({ navigation, route }) {
     onError: (err, newTodo, context) => {
       if (context?.previousLogs) {
         queryClient.setQueryData(
-          ['task_logs', user?.id, pastWindowStart, futureWindowEnd, currentDateStr],
+          ['task_logs', user?.id, pastWindowStart, futureWindowEnd],
           context.previousLogs
         );
       }
@@ -462,7 +486,8 @@ export default function TodayScreen({ navigation, route }) {
   // Reset page when filter changes
   useEffect(() => {
     setPage(1);
-  }, [workerStatusFilter, currentDateStr]);
+    setSelectedTaskKeys(new Set());
+  }, [workerStatusFilter, currentDateStr, selection.categoryId]);
 
   // Build Filter sections for FilterSheet
   const filterSections = useMemo(() => {
@@ -585,7 +610,6 @@ export default function TodayScreen({ navigation, route }) {
     });
   };
 
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
 
   // Hidden tasks calculation for honesty state
   const hiddenCountByFilter = useMemo(() => {
@@ -621,6 +645,7 @@ export default function TodayScreen({ navigation, route }) {
       categoryName: 'All Systems',
       area: 'All',
     });
+    setWorkerStatusFilter('all');
   };
 
   const perf = computePerformance(selectedDateTasks);
@@ -825,8 +850,29 @@ export default function TodayScreen({ navigation, route }) {
             value={filterValue}
             onChange={handleFilterChange}
             resultCount={statusFilteredTasks.length}
+            showChips={false}
           />
         </View>
+
+        {workerStatusFilter !== 'all' || selection.categoryId ? (
+          <View style={styles.activeFilterRow}>
+            {workerStatusFilter !== 'all' ? (
+              <ActiveFilterChip
+                label={STATUS_FILTER_LABELS[workerStatusFilter] || workerStatusFilter}
+                onRemove={() => setWorkerStatusFilter('all')}
+              />
+            ) : null}
+            {selection.categoryId ? (
+              <ActiveFilterChip
+                label={selection.categoryName}
+                onRemove={() => handleFilterChange({ status: workerStatusFilter, system: 'ALL' })}
+              />
+            ) : null}
+            <TouchableOpacity onPress={handleResetFilters} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <Text style={styles.clearFiltersText}>Clear</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         {/* Loading / Error states */}
         {loading && !refreshing ? (
@@ -1048,75 +1094,6 @@ export default function TodayScreen({ navigation, route }) {
             )}
           </>
         )}
-
-        {/* Collapsible Diagnostics Panel (__DEV__ only) */}
-        {__DEV__ && (
-          <View style={styles.diagContainer}>
-            <TouchableOpacity
-              style={styles.diagHeader}
-              onPress={() => setDiagnosticsOpen((prev) => !prev)}
-              activeOpacity={0.7}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons
-                  name={diagnosticsOpen ? 'chevron-down' : 'chevron-forward'}
-                  size={16}
-                  color={colors.primaryDark}
-                />
-                <Text style={styles.diagTitle}>Diagnostics (Dev Only)</Text>
-              </View>
-              <Text style={styles.diagBadge}>
-                {rawRules.length} raw | {selectedDateTasks.length} due
-              </Text>
-            </TouchableOpacity>
-
-            {diagnosticsOpen && (
-              <View style={styles.diagBody}>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>User ID: </Text>
-                  {user?.id || 'none'}
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Role: </Text>
-                  {user?.role || 'none'} | <Text style={styles.diagLabel}>Status: </Text>
-                  {user?.status || 'active'}
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Worker Group: </Text>
-                  {myGroup?.name ? `${myGroup.name} (${myGroupId})` : myGroupId || 'none (not in worker_group_members)'}
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Tasks in my group (database): </Text>
-                  {groupRuleProbe === undefined || groupRuleProbe === null ? '...' : String(groupRuleProbe)}
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Raw Rules returned: </Text>
-                  {rawRules.length} (before category/area filter)
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Rules after filter: </Text>
-                  {rules.length}
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Total expanded tasks: </Text>
-                  {allTasks.length} in window [-30d..+14d]
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Tasks due on {currentDateStr}: </Text>
-                  {selectedDateTasks.length}
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Saved Selection: </Text>
-                  {selection.categoryName} ({selection.categoryId || 'All'}) • {selection.area}
-                </Text>
-                <Text style={styles.diagItem}>
-                  <Text style={styles.diagLabel}>Tasks hidden by filter: </Text>
-                  {hiddenCountByFilter}
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
       </ScrollView>
 
       {/* Sticky submit: the single next step once tasks are recorded */}
@@ -1296,6 +1273,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 12,
   },
+  activeFilterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  clearFiltersText: { fontSize: 13, fontWeight: '700', color: colors.primary, paddingHorizontal: 4 },
   progressActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1817,50 +1802,6 @@ const styles = StyleSheet.create({
   filterChipTextActive: {
     color: '#1C5089',
     fontWeight: '700',
-  },
-  diagContainer: {
-    marginTop: 24,
-    marginBottom: 20,
-    backgroundColor: '#F5F7FA',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
-  diagHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: '#F1F5F9',
-  },
-  diagTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.dark,
-    marginLeft: 6,
-  },
-  diagBadge: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.primaryDark,
-  },
-  diagBody: {
-    padding: 12,
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-  },
-  diagItem: {
-    fontSize: 11,
-    color: '#334155',
-    marginBottom: 4,
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-  },
-  diagLabel: {
-    fontWeight: '700',
-    color: colors.dark,
   },
 });
 

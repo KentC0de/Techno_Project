@@ -14,6 +14,7 @@ import WorkerGroupBadge from './WorkerGroupBadge';
 import { fetchRuleDirect, loadTaskContext } from '../lib/dataService';
 import { a11yRole } from '../utils/a11y';
 import { colors } from '../theme';
+import { formatDisplayDate } from '../utils/dateFormat';
 
 function timeAgo(isoStr) {
   if (!isoStr) return '';
@@ -210,7 +211,7 @@ export default function TaskLogCard({
             <Text style={styles.checkingText}>Checking task details...</Text>
           </View>
           <Text style={styles.deletedSub}>
-            Due {dueDate} • Submitted by {workerName}
+            Due {formatDisplayDate(dueDate)} • Submitted by {workerName}
           </Text>
         </View>
       );
@@ -224,7 +225,7 @@ export default function TaskLogCard({
             <Text style={styles.errorText}>{ruleCheckState.error}</Text>
           </View>
           <Text style={styles.deletedSub}>
-            Due {dueDate} • Submitted by {workerName}
+            Due {formatDisplayDate(dueDate)} • Submitted by {workerName}
           </Text>
           <View style={styles.actionsRow}>
             <TouchableOpacity
@@ -252,7 +253,7 @@ export default function TaskLogCard({
           <Text style={styles.deletedText}>This task is no longer available</Text>
         </View>
         <Text style={styles.deletedSub}>
-          Due {dueDate} • {status === 'submitted' ? `Submitted by ${workerName}` : workerName}
+          Due {formatDisplayDate(dueDate)} • {status === 'submitted' ? `Submitted by ${workerName}` : workerName}
         </Text>
         {onRemoveFromQueue && logId ? (
           <View style={styles.actionsRow}>

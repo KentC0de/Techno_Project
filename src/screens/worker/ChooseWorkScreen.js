@@ -3,6 +3,7 @@ import {
   View,
   Text,
   TouchableOpacity,
+  TextInput,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
@@ -23,13 +24,13 @@ import {
 } from '../../lib/dataService';
 import {
   formatDate,
-  addDays,
   getWorkWeek,
   buildDueTasks,
   computePerformance,
 } from '../../utils/schedule';
 import FrequencyBadge from '../../components/FrequencyBadge';
-import ProgressBar from '../../components/ProgressBar';
+import FilterButton from '../../components/FilterButton';
+import Pagination from '../../components/Pagination';
 import { colors } from '../../theme';
 
 export default function ChooseWorkScreen({ navigation, route }) {
@@ -49,6 +50,13 @@ export default function ChooseWorkScreen({ navigation, route }) {
   const [logs, setLogs] = useState([]);
   const [groups, setGroups] = useState([]);
   const [equipmentList, setEquipmentList] = useState([]);
+
+  // Equipment reference: search, filters and pagination
+  const EQ_PAGE_SIZE = 8;
+  const [eqSearch, setEqSearch] = useState('');
+  const [eqGroupFilter, setEqGroupFilter] = useState('all');
+  const [eqFreqFilter, setEqFreqFilter] = useState('all');
+  const [eqPage, setEqPage] = useState(1);
 
   const todayStr = formatDate(new Date());
   const workWeek = useMemo(() => getWorkWeek(todayStr), [todayStr]);
@@ -133,21 +141,70 @@ export default function ChooseWorkScreen({ navigation, route }) {
 
   const todayPerf = computePerformance(todayTasks);
 
-  // Day-by-day weekly breakdown (Mon to Sun)
-  const daysOfWeek = useMemo(() => {
-    const list = [];
-    for (let i = 0; i < 7; i++) {
-      const dStr = formatDate(addDays(new Date(workWeek.start), i));
-      const dTasks = weekTasks.filter((t) => {
-        const matchDate = t.due_date === dStr;
-        const matchArea = !isPVField || selectedArea === 'All' || t.equipment?.area === selectedArea;
-        return matchDate && matchArea;
+  // Equipment reference list (filtered, then paged)
+  const filteredEquipment = useMemo(() => {
+    const q = eqSearch.trim().toLowerCase();
+    const groupOrder = new Map(groups.map((g) => [g.id, g.item_no || 0]));
+    return equipmentList
+      .filter((e) => {
+        if (eqGroupFilter !== 'all' && e.group_id !== eqGroupFilter) return false;
+        if (eqFreqFilter !== 'all' && !(e.default_freq || ['d']).includes(eqFreqFilter)) return false;
+        if (!q) return true;
+        return (
+          String(e.name || '').toLowerCase().includes(q) ||
+          String(e.area || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const ga = groupOrder.get(a.group_id) || 0;
+        const gb = groupOrder.get(b.group_id) || 0;
+        if (ga !== gb) return ga - gb;
+        return String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true });
       });
-      const p = computePerformance(dTasks);
-      list.push({ date: dStr, ...p });
+  }, [equipmentList, groups, eqSearch, eqGroupFilter, eqFreqFilter]);
+
+  useEffect(() => {
+    setEqPage(1);
+  }, [eqSearch, eqGroupFilter, eqFreqFilter, selectedCatId]);
+
+  // A different system has different groups: reset the group filter
+  useEffect(() => {
+    setEqGroupFilter('all');
+  }, [selectedCatId]);
+
+  const pagedEquipmentByGroup = useMemo(() => {
+    const start = (eqPage - 1) * EQ_PAGE_SIZE;
+    const slice = filteredEquipment.slice(start, start + EQ_PAGE_SIZE);
+    const out = [];
+    for (const grp of groups) {
+      const items = slice.filter((e) => e.group_id === grp.id);
+      if (items.length > 0) out.push({ group: grp, items });
     }
-    return list;
-  }, [weekTasks, workWeek.start, isPVField, selectedArea]);
+    return out;
+  }, [filteredEquipment, groups, eqPage]);
+
+  const eqFilterSections = useMemo(
+    () => [
+      {
+        key: 'group',
+        label: 'Equipment group',
+        options: [{ value: 'all', label: 'All groups' }, ...groups.map((g) => ({ value: g.id, label: g.name }))],
+      },
+      {
+        key: 'freq',
+        label: 'Frequency',
+        options: [
+          { value: 'all', label: 'All' },
+          { value: 'd', label: 'd - Daily' },
+          { value: 'w', label: 'w - Weekly' },
+          { value: 'M', label: 'M - Monthly' },
+          { value: 'Q', label: 'Q - Quarterly' },
+          { value: 'SA', label: 'SA - Semi-annual' },
+        ],
+      },
+    ],
+    [groups]
+  );
 
   const handleSelectCategory = async (cat) => {
     setSelectedCatId(cat.id);
@@ -194,41 +251,30 @@ export default function ChooseWorkScreen({ navigation, route }) {
           </View>
           <Text style={styles.topBarTitle}>My System</Text>
         </View>
-        <Text style={styles.topBarSubtitle}>Choose Your Station</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.sectionHeader}>SELECT YOUR SYSTEM</Text>
 
-        {/* 4 System Cards */}
+        {/* Compact 2 x 2 system picker */}
         <View style={styles.systemsGrid}>
           {categories.map((cat) => {
             const isSelected = cat.id === selectedCatId;
             return (
               <TouchableOpacity
                 key={cat.id}
-                style={[styles.systemCard, isSelected && styles.systemCardActive]}
+                style={[styles.systemChip, isSelected && styles.systemChipActive]}
                 onPress={() => handleSelectCategory(cat)}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
               >
-                <View style={[styles.iconBox, isSelected && styles.iconBoxActive]}>
-                  <Ionicons
-                    name={categoryIcons[cat.code] || 'grid-outline'}
-                    size={24}
-                    color={isSelected ? colors.white : colors.primary}
-                  />
+                <View style={[styles.systemBadge, isSelected && styles.systemBadgeActive]}>
+                  <Text style={[styles.systemBadgeText, isSelected && styles.systemBadgeTextActive]}>{cat.code}</Text>
                 </View>
-                <View style={styles.cardContent}>
-                  <Text style={[styles.systemName, isSelected && styles.systemNameActive]}>
-                    {cat.name}
-                  </Text>
-                  <Text style={styles.systemCode}>System {cat.code}</Text>
-                </View>
-                {isSelected && (
-                  <View style={styles.checkCircle}>
-                    <Ionicons name="checkmark" size={14} color={colors.white} />
-                  </View>
-                )}
+                <Text style={[styles.systemChipName, isSelected && styles.systemChipNameActive]} numberOfLines={2}>
+                  {cat.name}
+                </Text>
               </TouchableOpacity>
             );
           })}
@@ -258,12 +304,12 @@ export default function ChooseWorkScreen({ navigation, route }) {
           </View>
         )}
 
-        {/* Today's Tasks Summary for Selection */}
+        {/* Today's assigned work */}
         <View style={styles.summaryCard}>
           <View style={styles.summaryTop}>
-            <View>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.summaryTitle}>Today's Assigned Work</Text>
-              <Text style={styles.summarySub}>
+              <Text style={styles.summarySub} numberOfLines={1}>
                 {selectedCategory?.name || 'Selected System'}
                 {isPVField ? ` • ${selectedArea}` : ''}
               </Text>
@@ -272,71 +318,112 @@ export default function ChooseWorkScreen({ navigation, route }) {
               style={styles.viewTasksBtn}
               onPress={() => navigation.navigate('WorkerTodayTab')}
               activeOpacity={0.8}
+              accessibilityRole="button"
             >
               <Text style={styles.viewTasksBtnText}>View Tasks</Text>
               <Ionicons name="arrow-forward" size={14} color={colors.white} />
             </TouchableOpacity>
           </View>
-          <View style={{ marginTop: 14 }}>
-            <ProgressBar
-              completed={todayPerf.completed}
-              total={todayPerf.total}
-              percent={todayPerf.percent}
+
+          <View style={styles.statRow}>
+            <View style={styles.statBox}>
+              <Text style={styles.statVal}>{todayPerf.totalCount}</Text>
+              <Text style={styles.statLabel}>Tasks</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statBox}>
+              <Text style={[styles.statVal, { color: '#15803D' }]}>{todayPerf.completedCount}</Text>
+              <Text style={styles.statLabel}>Done</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statBox}>
+              <Text style={styles.statVal}>{Math.max(0, todayPerf.totalCount - todayPerf.completedCount)}</Text>
+              <Text style={styles.statLabel}>Left</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statBox}>
+              <Text style={styles.statVal}>{todayPerf.rate}%</Text>
+              <Text style={styles.statLabel}>Progress</Text>
+            </View>
+          </View>
+
+          <View style={styles.summaryTrack}>
+            <View style={[styles.summaryFill, { width: `${todayPerf.rate}%` }]} />
+          </View>
+        </View>
+
+        {/* Equipment reference: search + filter + pagination */}
+        <View style={styles.equipmentSection}>
+          <View style={styles.refHeaderRow}>
+            <Text style={[styles.sectionHeader, { marginBottom: 0, flex: 1 }]}>
+              SYSTEM EQUIPMENT REFERENCE ({filteredEquipment.length})
+            </Text>
+          </View>
+
+          <View style={styles.refToolbar}>
+            <View style={styles.refSearch}>
+              <Ionicons name="search" size={16} color={colors.textMuted} />
+              <TextInput
+                style={styles.refSearchInput}
+                placeholder="Search equipment..."
+                placeholderTextColor={colors.textMuted}
+                value={eqSearch}
+                onChangeText={setEqSearch}
+              />
+              {eqSearch ? (
+                <TouchableOpacity onPress={() => setEqSearch('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            <FilterButton
+              sections={eqFilterSections}
+              value={{ group: eqGroupFilter, freq: eqFreqFilter }}
+              onChange={(v) => {
+                setEqGroupFilter(v.group ?? 'all');
+                setEqFreqFilter(v.freq ?? 'all');
+              }}
+              resultCount={filteredEquipment.length}
+              resultLabel="equipment"
+              showChips={false}
+              compact
             />
           </View>
-        </View>
 
-        {/* Weekly Overview (Mon–Sun) */}
-        <View style={styles.weekOverviewCard}>
-          <Text style={styles.sectionHeader}>THIS WEEK'S OVERVIEW (MON–SUN)</Text>
-          <View style={styles.weekGrid}>
-            {daysOfWeek.map((day, idx) => {
-              const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-              const isToday = day.date === todayStr;
-              return (
-                <View key={day.date} style={[styles.dayCol, isToday && styles.dayColToday]}>
-                  <Text style={[styles.dayName, isToday && styles.dayTextActive]}>
-                    {dayLabels[idx]}
-                  </Text>
-                  <Text style={[styles.dayTotal, isToday && styles.dayTextActive]}>
-                    {day.total}
-                  </Text>
-                  <Text style={[styles.dayDone, isToday && styles.dayTextActive]}>
-                    {day.completed} done
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Groups and Equipment Reference */}
-        <View style={styles.equipmentSection}>
-          <Text style={styles.sectionHeader}>
-            SYSTEM EQUIPMENT REFERENCE ({equipmentList.length})
-          </Text>
-          {groups.map((grp) => {
-            const grpEq = equipmentList.filter((e) => e.group_id === grp.id);
-            if (grpEq.length === 0) return null;
-            return (
+          {pagedEquipmentByGroup.length === 0 ? (
+            <View style={styles.refEmpty}>
+              <Ionicons name="search-outline" size={28} color={colors.textMuted} />
+              <Text style={styles.refEmptyText}>No equipment matches.</Text>
+            </View>
+          ) : (
+            pagedEquipmentByGroup.map(({ group: grp, items }) => (
               <View key={grp.id} style={styles.groupCard}>
                 <Text style={styles.groupCardTitle}>{grp.name}</Text>
-                {grpEq.map((eq) => (
-                  <View key={eq.id} style={styles.eqItem}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.eqName}>{eq.name}</Text>
+                {items.map((eq, i) => (
+                  <View key={eq.id} style={[styles.eqItem, i === items.length - 1 && { borderBottomWidth: 0 }]}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.eqName} numberOfLines={2}>{eq.name}</Text>
                       {eq.area ? <Text style={styles.eqArea}>{eq.area}</Text> : null}
                     </View>
                     <View style={styles.freqRow}>
                       {(eq.default_freq || ['d']).map((f) => (
-                        <FrequencyBadge key={f} freq={f} />
+                        <FrequencyBadge key={f} freq={f} size="small" />
                       ))}
                     </View>
                   </View>
                 ))}
               </View>
-            );
-          })}
+            ))
+          )}
+
+          {filteredEquipment.length > EQ_PAGE_SIZE ? (
+            <Pagination
+              currentPage={eqPage}
+              totalItems={filteredEquipment.length}
+              pageSize={EQ_PAGE_SIZE}
+              onPageChange={setEqPage}
+            />
+          ) : null}
         </View>
       </ScrollView>
     </View>
@@ -397,64 +484,41 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   systemsGrid: {
-    gap: 12,
-    marginBottom: 20,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
   },
-  systemCard: {
-    backgroundColor: colors.white,
-    borderRadius: 16,
-    padding: 16,
+  systemChip: {
+    width: '48.5%',
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  systemCardActive: {
-    borderColor: colors.primary,
-    backgroundColor: '#F5F9FD',
-  },
-  iconBox: {
-    width: 48,
-    height: 48,
+    gap: 10,
+    minHeight: 52,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: 12,
-    backgroundColor: '#EAF2FA',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 16,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  iconBoxActive: {
-    backgroundColor: colors.primary,
+  systemChipActive: {
+    backgroundColor: '#142D4E',
+    borderColor: '#142D4E',
   },
-  cardContent: {
-    flex: 1,
-  },
-  systemName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.dark,
-    marginBottom: 2,
-  },
-  systemNameActive: {
-    color: colors.primaryDark || '#1C5089',
-  },
-  systemCode: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  checkCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.primary,
+  systemBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: '#EEF3F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  systemBadgeActive: { backgroundColor: 'rgba(255,255,255,0.18)' },
+  systemBadgeText: { fontSize: 13, fontWeight: '800', color: '#142D4E' },
+  systemBadgeTextActive: { color: '#FFFFFF' },
+  systemChipName: { flex: 1, fontSize: 12, fontWeight: '700', color: colors.dark, lineHeight: 15 },
+  systemChipNameActive: { color: '#FFFFFF' },
   areaSection: {
     marginBottom: 20,
   },
@@ -486,82 +550,60 @@ const styles = StyleSheet.create({
   },
   summaryCard: {
     backgroundColor: colors.white,
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 20,
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 16,
     borderWidth: 1,
     borderColor: colors.border,
   },
   summaryTop: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
   },
-  summaryTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.dark,
-  },
-  summarySub: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
+  summaryTitle: { fontSize: 15, fontWeight: '800', color: colors.dark },
+  summarySub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   viewTasksBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 16,
     gap: 4,
+    backgroundColor: '#142D4E',
+    paddingHorizontal: 12,
+    height: 34,
+    borderRadius: 10,
   },
-  viewTasksBtnText: {
-    color: colors.white,
-    fontSize: 12,
-    fontWeight: '700',
+  viewTasksBtnText: { color: colors.white, fontSize: 12, fontWeight: '700' },
+  statRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#F5F8FC',
   },
-  weekOverviewCard: {
+  statBox: { flex: 1, alignItems: 'center' },
+  statVal: { fontSize: 18, fontWeight: '800', color: colors.dark },
+  statLabel: { fontSize: 11, fontWeight: '600', color: colors.textSecondary, marginTop: 2 },
+  statDivider: { width: 1, height: 24, backgroundColor: colors.border },
+  summaryTrack: { height: 6, borderRadius: 3, backgroundColor: '#E2E8F0', marginTop: 12, overflow: 'hidden' },
+  summaryFill: { height: 6, borderRadius: 3, backgroundColor: '#2563A6' },
+  refHeaderRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  refToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12, zIndex: 100 },
+  refSearch: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 10,
     backgroundColor: colors.white,
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 20,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  weekGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  dayCol: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  dayColToday: {
-    backgroundColor: colors.primary,
-  },
-  dayName: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  dayTotal: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.dark,
-    marginVertical: 4,
-  },
-  dayDone: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#059669',
-  },
-  dayTextActive: {
-    color: colors.white,
-  },
+  refSearchInput: { flex: 1, fontSize: 13, color: colors.dark, paddingVertical: 0 },
+  refEmpty: { alignItems: 'center', gap: 6, paddingVertical: 24 },
+  refEmptyText: { fontSize: 13, color: colors.textSecondary },
   equipmentSection: {
     marginBottom: 20,
   },
@@ -586,7 +628,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6,
+    gap: 8,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderLight,
   },
   eqName: {
     fontSize: 13,

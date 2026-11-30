@@ -40,6 +40,8 @@ import Header from '../../components/Header';
 import TaskCard from '../../components/TaskCard';
 import ProgressBar from '../../components/ProgressBar';
 import FilterButton from '../../components/FilterButton';
+import MiniCalendarModal from '../../components/MiniCalendarModal';
+import { formatDisplayDate } from '../../utils/dateFormat';
 import Pagination from '../../components/Pagination';
 import EmptyState from '../../components/EmptyState';
 import LoadingSkeleton from '../../components/LoadingSkeleton';
@@ -409,7 +411,7 @@ export default function TodayScreen({ navigation, route }) {
     runAction({
       confirm: {
         title: 'Remove Completion?',
-        message: `Remove your draft completion for "${task.equipment?.name || 'Equipment'}" on ${task.due_date}?`,
+        message: `Remove your draft completion for "${task.equipment?.name || 'Equipment'}" on ${formatDisplayDate(task.due_date)}?`,
         confirmText: 'Remove',
         cancelText: 'Cancel',
         tone: 'danger',
@@ -651,6 +653,7 @@ export default function TodayScreen({ navigation, route }) {
   const perf = computePerformance(selectedDateTasks);
 
   const [statusReason, setStatusReason] = useState('');
+  const [calendarVisible, setCalendarVisible] = useState(false);
 
   const topInset = Math.max(
     insets?.top || 0,
@@ -708,7 +711,7 @@ export default function TodayScreen({ navigation, route }) {
           accessibilityRole="button"
           accessibilityLabel="Notifications"
         >
-          <Ionicons name="notifications-outline" size={22} color={colors.dark} />
+          <Ionicons name="notifications-outline" size={21} color="#142D4E" />
           {workerUnreadNotifs > 0 && (
             <View style={styles.workerBellBadge}>
               <Text style={styles.workerBellBadgeText}>
@@ -770,9 +773,30 @@ export default function TodayScreen({ navigation, route }) {
         </View>
 
         <View style={styles.monthRow}>
-          <Text style={styles.monthText}>{monthLabel}</Text>
-          <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
+          <TouchableOpacity
+            style={styles.monthPill}
+            onPress={() => setCalendarVisible(true)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={`Pick a date, ${monthLabel}`}
+          >
+            <Ionicons name="calendar-outline" size={18} color="#142D4E" />
+            <Text style={styles.monthText}>{monthLabel}</Text>
+            <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
+          </TouchableOpacity>
+          {currentDateStr !== todayStr ? (
+            <TouchableOpacity onPress={() => setCurrentDateStr(todayStr)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={styles.monthTodayLink}>Today</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
+
+        <MiniCalendarModal
+          visible={calendarVisible}
+          value={currentDateStr}
+          onSelect={(d) => setCurrentDateStr(d)}
+          onClose={() => setCalendarVisible(false)}
+        />
 
         {/* This Week (Mon-Sun compact strip) */}
         <View style={styles.weekStripContainer}>
@@ -834,7 +858,7 @@ export default function TodayScreen({ navigation, route }) {
           </View>
           {statusFilteredTasks.length > 0 && (
             <TouchableOpacity
-              style={styles.selectModeBtn}
+              style={[styles.selectModeBtn, selectMode && styles.selectModeBtnOn]}
               onPress={() => {
                 setSelectMode((prev) => !prev);
                 setSelectedTaskKeys(new Set());
@@ -842,7 +866,14 @@ export default function TodayScreen({ navigation, route }) {
               activeOpacity={0.8}
               {...a11yRole('button')}
             >
-              <Text style={styles.selectModeBtnText}>{selectMode ? 'Cancel' : 'Select'}</Text>
+              <Ionicons
+                name={selectMode ? 'close' : 'checkbox-outline'}
+                size={16}
+                color={selectMode ? colors.white : colors.textPrimary}
+              />
+              <Text style={[styles.selectModeBtnText, selectMode && { color: colors.white }]}>
+                {selectMode ? 'Cancel' : 'Select'}
+              </Text>
             </TouchableOpacity>
           )}
           <FilterButton
@@ -851,6 +882,7 @@ export default function TodayScreen({ navigation, route }) {
             onChange={handleFilterChange}
             resultCount={statusFilteredTasks.length}
             showChips={false}
+            compact
           />
         </View>
 
@@ -958,7 +990,7 @@ export default function TodayScreen({ navigation, route }) {
                   title="No tasks due today"
                   message={
                     nextUpcomingTask
-                      ? `Next: ${nextUpcomingTask.equipmentName}, ${nextUpcomingTask.date}`
+                      ? `Next: ${nextUpcomingTask.equipmentName}, ${formatDisplayDate(nextUpcomingTask.date)}`
                       : 'All up to date.'
                   }
                   icon="checkmark-done-circle-outline"
@@ -1218,16 +1250,29 @@ const styles = StyleSheet.create({
   greetHello: { fontSize: 14, color: colors.textSecondary },
   greetName: { fontSize: 18, fontWeight: '800', color: colors.dark },
   greetBell: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#EEF3F9',
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 8,
   },
+  workerBellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: '#DC2626',
+    borderWidth: 2,
+    borderColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  workerBellBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800', lineHeight: 12 },
   heroCard: {
     backgroundColor: '#142D4E',
     borderRadius: 20,
@@ -1265,7 +1310,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 10,
   },
-  monthText: { fontSize: 16, fontWeight: '800', color: colors.dark },
+  monthPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  monthText: { fontSize: 15, fontWeight: '800', color: colors.dark },
+  monthTodayLink: { fontSize: 13, fontWeight: '700', color: colors.primary },
   sectionTitle: { fontSize: 18, fontWeight: '800', color: colors.dark },
   compactGroupRow: {
     flexDirection: 'row',
@@ -1622,15 +1679,24 @@ const styles = StyleSheet.create({
     marginLeft: 3,
   },
   selectModeBtn: {
-    backgroundColor: '#1B3A63',
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  selectModeBtnOn: {
+    backgroundColor: '#142D4E',
+    borderColor: '#142D4E',
   },
   selectModeBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.white,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textPrimary,
   },
   taskCardWrapper: {
     flexDirection: 'row',

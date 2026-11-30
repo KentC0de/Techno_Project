@@ -23,6 +23,7 @@ export default function FilterButton({
   resultLabel = 'tasks',
   showChips = true, // set false when the screen shows its own chip row
   defaults = null, // optional: default value per section key (e.g. { activity: 'module', cycle: 1 })
+  compact = false, // smaller 36px button that matches other small buttons
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const buttonRef = useRef(null);
@@ -152,10 +153,10 @@ export default function FilterButton({
         <View
           ref={buttonRef}
           collapsable={false}
-          style={styles.anchorWrapper}
+          style={[styles.anchorWrapper, compact && styles.anchorWrapperCompact]}
         >
           <TouchableOpacity
-            style={[styles.button, isOpen && styles.buttonActive]}
+            style={[styles.button, compact && styles.buttonCompact, isOpen && styles.buttonActive]}
             onPress={handleToggle}
             activeOpacity={0.8}
             {...a11yRole('button')}
@@ -163,10 +164,10 @@ export default function FilterButton({
           >
             <Ionicons
               name={icon}
-              size={18}
+              size={compact ? 16 : 18}
               color={activeCount > 0 ? colors.primary : colors.textPrimary}
             />
-            <Text style={[styles.buttonText, activeCount > 0 && styles.buttonTextActive]}>
+            <Text style={[styles.buttonText, compact && styles.buttonTextCompact, activeCount > 0 && styles.buttonTextActive]}>
               Filter
             </Text>
             {activeCount > 0 && (
@@ -257,6 +258,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  anchorWrapperCompact: { height: 36 },
+  buttonCompact: { height: 36, paddingHorizontal: 12, gap: 6, borderRadius: 10 },
+  buttonTextCompact: { fontSize: 13 },
   buttonActive: {
     borderColor: colors.primary,
     backgroundColor: '#F5F9FD',

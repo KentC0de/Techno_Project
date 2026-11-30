@@ -28,18 +28,22 @@ function formatRelativeTime(isoStr) {
   return `${diffDay}d ago`;
 }
 
+// Icon + soft tint per notification type
 function getNotificationIcon(type) {
   switch (type) {
     case 'task_submitted':
-      return { name: 'time-outline', color: colors.primary };
+    case 'report_submitted':
+      return { name: 'paper-plane-outline', color: '#2563A6', bg: '#E8F0FA' };
     case 'task_approved':
-      return { name: 'checkmark-circle-outline', color: '#16A34A' };
+    case 'report_reviewed':
+      return { name: 'checkmark-done-outline', color: '#15803D', bg: '#E7F6EC' };
     case 'task_rejected':
-      return { name: 'close-circle-outline', color: '#DC2626' };
+    case 'report_returned':
+      return { name: 'return-up-back-outline', color: '#B45309', bg: '#FEF3C7' };
     case 'task_assigned':
-      return { name: 'calendar-outline', color: colors.primary };
+      return { name: 'calendar-outline', color: '#2563A6', bg: '#E8F0FA' };
     default:
-      return { name: 'notifications-outline', color: colors.textSecondary };
+      return { name: 'notifications-outline', color: '#475569', bg: '#EEF3F9' };
   }
 }
 
@@ -116,8 +120,8 @@ export default function WorkerNotificationsModal({ visible, onClose, onSelectNot
                   onPress={() => handleItemPress(item)}
                   activeOpacity={0.7}
                 >
-                  <View style={styles.itemIconCol}>
-                    <Ionicons name={iconInfo.name} size={22} color={iconInfo.color} />
+                  <View style={[styles.itemIconCol, { backgroundColor: iconInfo.bg }]}>
+                    <Ionicons name={iconInfo.name} size={20} color={iconInfo.color} />
                   </View>
                   <View style={styles.itemContent}>
                     <View style={styles.itemTopRow}>
@@ -241,7 +245,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#F5F9FD',
   },
   itemIconCol: {
-    paddingTop: 2,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   itemContent: {
     flex: 1,

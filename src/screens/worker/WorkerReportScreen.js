@@ -29,6 +29,9 @@ import { getTaskState, applyReportStatus } from '../../utils/taskStatus';
 import TaskStatusChip from '../../components/TaskStatusChip';
 import WorkerGroupBadge from '../../components/WorkerGroupBadge';
 import FilterButton from '../../components/FilterButton';
+import Pagination from '../../components/Pagination';
+import MiniCalendarModal from '../../components/MiniCalendarModal';
+import { formatDisplayDate } from '../../utils/dateFormat';
 import { useTaskPhotoUrls } from '../../lib/taskPhotos';
 import { a11yRole, modalA11y } from '../../utils/a11y';
 import { colors } from '../../theme';
@@ -130,9 +133,14 @@ export default function WorkerReportScreen({ route }) {
   const [overallNote, setOverallNote] = useState('');
   const [activePhotoUrl, setActivePhotoUrl] = useState(null);
 
-  // Filter state: status ('all' | 'completed' | 'pending' | 'issue') and date range ('today' | '7days' | '14days')
+  // Filter state for "Tasks in this report": 'all' | 'completed' | 'pending' | 'issue'
   const [statusFilter, setStatusFilter] = useState('all');
-  const [dateRangeFilter, setDateRangeFilter] = useState('14days');
+  const [calendarVisible, setCalendarVisible] = useState(false);
+
+  // Report history: status filter + pages (5 per page)
+  const HISTORY_PAGE_SIZE = 5;
+  const [historyStatus, setHistoryStatus] = useState('all');
+  const [historyPage, setHistoryPage] = useState(1);
 
   // Last 14 days for date selector and "Not yet reported"
   const last14Days = useMemo(() => {
@@ -247,6 +255,33 @@ export default function WorkerReportScreen({ route }) {
       }));
   }, [myGroupId, groupRules, logs14, historyReports, last14Days]);
 
+  // History shows the current work week only (Mon-Sun); older reports drop off every Monday
+  const weekStartStr = useMemo(() => {
+    const now = new Date();
+    const sinceMonday = (now.getDay() + 6) % 7;
+    return formatDate(addDays(now, -sinceMonday));
+  }, []);
+
+  const weekHistory = useMemo(
+    () =>
+      historyReports
+        .filter((r) => r.report_date >= weekStartStr)
+        .filter((r) => historyStatus === 'all' || r.status === historyStatus),
+    [historyReports, weekStartStr, historyStatus]
+  );
+
+  const historyPageItems = useMemo(() => {
+    const start = (historyPage - 1) * HISTORY_PAGE_SIZE;
+    return weekHistory.slice(start, start + HISTORY_PAGE_SIZE);
+  }, [weekHistory, historyPage]);
+
+  const shiftSelectedDate = (dir) => {
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    const next = formatDate(new Date(y, m - 1, d + dir));
+    if (next > todayStr || next < rangeStart14) return;
+    setSelectedDate(next);
+  };
+
   const reportStatus = report?.status || 'draft';
   const statusMeta = getReportStatusMeta(reportStatus);
   const isSubmitted = reportStatus === 'submitted';
@@ -358,29 +393,48 @@ export default function WorkerReportScreen({ route }) {
           </View>
         </View>
 
-        {/* Date Selector (last 14 days) */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.dateScroll}
-        >
-          {last14Days.map((d) => {
-            const active = d === selectedDate;
-            return (
-              <TouchableOpacity
-                key={d}
-                style={[styles.dateChip, active && styles.dateChipActive]}
-                onPress={() => setSelectedDate(d)}
-                {...a11yRole('button')}
-              >
-                <Text style={[styles.dateChipText, active && styles.dateChipTextActive]}>
-                  {d === todayStr ? 'Today' : d}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {/* Date control: previous / tap to pick / next */}
+        <View style={styles.dateControl}>
+          <TouchableOpacity
+            style={[styles.dateArrow, selectedDate <= rangeStart14 && { opacity: 0.35 }]}
+            onPress={() => shiftSelectedDate(-1)}
+            disabled={selectedDate <= rangeStart14}
+            accessibilityLabel="Previous day"
+          >
+            <Ionicons name="chevron-back" size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.datePill}
+            onPress={() => setCalendarVisible(true)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Pick a date"
+          >
+            <Ionicons name="calendar-outline" size={16} color="#FFFFFF" />
+            <Text style={styles.datePillText}>
+              {selectedDate === todayStr ? `Today \u2022 ${formatDisplayDate(selectedDate)}` : formatDisplayDate(selectedDate)}
+            </Text>
+            <Ionicons name="chevron-down" size={14} color="#CBD5E1" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.dateArrow, selectedDate >= todayStr && { opacity: 0.35 }]}
+            onPress={() => shiftSelectedDate(1)}
+            disabled={selectedDate >= todayStr}
+            accessibilityLabel="Next day"
+          >
+            <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
       </View>
+
+      <MiniCalendarModal
+        visible={calendarVisible}
+        value={selectedDate}
+        onSelect={(d) => setSelectedDate(d)}
+        onClose={() => setCalendarVisible(false)}
+        minDate={rangeStart14}
+        maxDate={todayStr}
+      />
 
       <ScrollView contentContainerStyle={styles.content}>
         {/* Returned Report Banner */}
@@ -443,7 +497,7 @@ export default function WorkerReportScreen({ route }) {
         )}
 
         {/* Tasks in this report with Filter button */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, marginBottom: 8 }}>
+        <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Tasks in this report ({filteredTasks.length})</Text>
           <FilterButton
             sections={[
@@ -457,32 +511,19 @@ export default function WorkerReportScreen({ route }) {
                   { value: 'issue', label: 'Issues' },
                 ],
               },
-              {
-                key: 'range',
-                label: 'Date Range',
-                options: [
-                  { value: 'today', label: 'Today' },
-                  { value: '7days', label: 'Last 7 days' },
-                  { value: '14days', label: 'Last 14 days' },
-                ],
-              },
             ]}
-            value={{ status: statusFilter, range: dateRangeFilter }}
-            onChange={(val) => {
-              if (val.status !== undefined) setStatusFilter(val.status);
-              if (val.range !== undefined) {
-                setDateRangeFilter(val.range);
-                if (val.range === 'today') setSelectedDate(todayStr);
-              }
-            }}
+            value={{ status: statusFilter }}
+            onChange={(val) => setStatusFilter(val.status ?? 'all')}
             resultCount={filteredTasks.length}
+            showChips={false}
+            compact
           />
         </View>
         {detailLoading ? (
           <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 12 }} />
         ) : filteredTasks.length === 0 ? (
           <View style={styles.emptyBox}>
-            <Text style={styles.emptySub}>No tasks found for {selectedDate}.</Text>
+            <Text style={styles.emptySub}>No tasks found for {formatDisplayDate(selectedDate)}.</Text>
           </View>
         ) : (
           filteredTasks.map((t) => {
@@ -533,7 +574,7 @@ export default function WorkerReportScreen({ route }) {
             {notYetReportedDays.map((item) => (
               <View key={item.date} style={styles.unreportedRow}>
                 <View>
-                  <Text style={styles.unreportedDate}>{item.date}</Text>
+                  <Text style={styles.unreportedDate}>{formatDisplayDate(item.date)}</Text>
                   <Text style={styles.unreportedSub}>
                     {item.draftCount} recorded task{item.draftCount === 1 ? '' : 's'}
                   </Text>
@@ -550,47 +591,86 @@ export default function WorkerReportScreen({ route }) {
           </View>
         )}
 
-        {/* History (last 30 reports) */}
+        {/* Report history: this week only, with filter + pagination */}
         <View style={styles.sectionBlock}>
-          <Text style={styles.sectionTitle}>Report History</Text>
+          <View style={[styles.sectionHeaderRow, { marginTop: 0 }]}>
+            <Text style={styles.sectionTitle}>Report History</Text>
+            <FilterButton
+              sections={[
+                {
+                  key: 'status',
+                  label: 'Report status',
+                  options: [
+                    { value: 'all', label: 'All' },
+                    { value: 'submitted', label: 'Submitted' },
+                    { value: 'reviewed', label: 'Approved' },
+                    { value: 'returned', label: 'Returned' },
+                    { value: 'draft', label: 'Draft' },
+                  ],
+                },
+              ]}
+              value={{ status: historyStatus }}
+              onChange={(val) => {
+                setHistoryStatus(val.status ?? 'all');
+                setHistoryPage(1);
+              }}
+              resultCount={weekHistory.length}
+              resultLabel="reports"
+              showChips={false}
+              compact
+            />
+          </View>
+          <Text style={styles.historyHint}>This week's reports. Older reports clear every Monday.</Text>
           {historyLoading ? (
             <ActivityIndicator size="small" color={colors.primary} />
-          ) : historyReports.length === 0 ? (
+          ) : weekHistory.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptySub}>No reports submitted yet.</Text>
+              <Text style={styles.emptySub}>
+                {historyStatus === 'all' ? 'No reports this week yet.' : 'No reports match this filter.'}
+              </Text>
             </View>
           ) : (
-            historyReports.map((rep) => {
-              const meta = getReportStatusMeta(rep.status);
-              return (
-                <TouchableOpacity
-                  key={rep.id}
-                  style={styles.historyCard}
-                  onPress={() => setSelectedDate(rep.report_date)}
-                  {...a11yRole('button')}
-                >
-                  <View style={styles.historyTop}>
-                    <Text style={styles.historyDate}>{rep.report_date}</Text>
-                    <View
-                      style={[
-                        styles.statusPill,
-                        { backgroundColor: meta.bg, borderColor: meta.border },
-                      ]}
-                    >
-                      <Text style={[styles.statusPillText, { color: meta.text }]}>
-                        {meta.label}
-                      </Text>
+            <>
+              {historyPageItems.map((rep) => {
+                const meta = getReportStatusMeta(rep.status);
+                return (
+                  <TouchableOpacity
+                    key={rep.id}
+                    style={styles.historyCard}
+                    onPress={() => setSelectedDate(rep.report_date)}
+                    {...a11yRole('button')}
+                  >
+                    <View style={styles.historyTop}>
+                      <Text style={styles.historyDate}>{formatDisplayDate(rep.report_date)}</Text>
+                      <View
+                        style={[
+                          styles.statusPill,
+                          { backgroundColor: meta.bg, borderColor: meta.border },
+                        ]}
+                      >
+                        <Text style={[styles.statusPillText, { color: meta.text }]}>
+                          {meta.label}
+                        </Text>
+                      </View>
                     </View>
-                  </View>
-                  <Text style={styles.historyCounts}>
-                    {rep.tasks_completed} completed • {rep.tasks_pending} pending • {rep.issues_count} issues
-                  </Text>
-                  {rep.review_remarks ? (
-                    <Text style={styles.historyRemarks}>Admin: {rep.review_remarks}</Text>
-                  ) : null}
-                </TouchableOpacity>
-              );
-            })
+                    <Text style={styles.historyCounts}>
+                      {rep.tasks_completed} completed • {rep.tasks_pending} pending • {rep.issues_count} issues
+                    </Text>
+                    {rep.review_remarks ? (
+                      <Text style={styles.historyRemarks}>Admin: {rep.review_remarks}</Text>
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
+              {weekHistory.length > HISTORY_PAGE_SIZE ? (
+                <Pagination
+                  currentPage={historyPage}
+                  totalItems={weekHistory.length}
+                  pageSize={HISTORY_PAGE_SIZE}
+                  onPageChange={setHistoryPage}
+                />
+              ) : null}
+            </>
           )}
         </View>
       </ScrollView>
@@ -609,7 +689,7 @@ export default function WorkerReportScreen({ route }) {
               {isReturned ? 'Resubmit Daily Report' : 'Submit Daily Report'}
             </Text>
             <Text style={styles.modalSub}>
-              {myGroup?.name} • {selectedDate}
+              {myGroup?.name} • {formatDisplayDate(selectedDate)}
             </Text>
             <Text style={styles.modalSummary}>
               {kpi.completed} completed, {kpi.pending} pending, {kpi.issues} issue(s)
@@ -671,6 +751,37 @@ export default function WorkerReportScreen({ route }) {
 }
 
 const styles = StyleSheet.create({
+  dateControl: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dateArrow: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  datePill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  datePillText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  historyHint: { fontSize: 12, color: colors.textSecondary, marginBottom: 10 },
   screen: {
     flex: 1,
     backgroundColor: colors.background,

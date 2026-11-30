@@ -406,6 +406,7 @@ export default function ActivityLogsScreen({ navigation }) {
                   <TouchableOpacity
                     style={[
                       styles.logRow,
+                      isDesktop && styles.logRowDesktop,
                       idx % 2 === 1 && styles.logRowAlt,
                       isExpanded && styles.logRowExpanded,
                     ]}
@@ -413,7 +414,7 @@ export default function ActivityLogsScreen({ navigation }) {
                     activeOpacity={0.7}
                   >
                     {/* Timestamp */}
-                    <View style={[styles.colTimestamp, isDesktop && { flex: 2 }]}>
+                    <View style={[styles.colTimestamp, isDesktop && { flex: 2, minWidth: 0 }]}>
                       <Text style={styles.timeRelative}>{relative}</Text>
                       <Text style={styles.timeExact} numberOfLines={1}>
                         {exact}
@@ -421,7 +422,7 @@ export default function ActivityLogsScreen({ navigation }) {
                     </View>
 
                     {/* User */}
-                    <View style={[styles.colUser, isDesktop && { flex: 2 }]}>
+                    <View style={[styles.colUser, isDesktop && { flex: 2, minWidth: 0 }]}>
                       <Text style={styles.userName} numberOfLines={1}>
                         {item.user_name || 'System'}
                       </Text>
@@ -431,14 +432,14 @@ export default function ActivityLogsScreen({ navigation }) {
                     </View>
 
                     {/* Summary */}
-                    <View style={[styles.colSummary, isDesktop && { flex: 4 }]}>
+                    <View style={[styles.colSummary, isDesktop && { flex: 4, minWidth: 0 }]}>
                       <Text style={styles.summaryText} numberOfLines={2}>
                         {summary}
                       </Text>
                     </View>
 
                     {/* Location Breadcrumb */}
-                    <View style={[styles.colLocation, isDesktop && { flex: 3 }]}>
+                    <View style={[styles.colLocation, isDesktop && { flex: 3, minWidth: 0 }]}>
                       <View style={styles.locRow}>
                         <Ionicons
                           name={
@@ -694,6 +695,10 @@ const styles = StyleSheet.create({
     gap: 12,
     flexWrap: 'wrap',
     backgroundColor: colors.white,
+  },
+  logRowDesktop: {
+    flexWrap: 'nowrap',
+    gap: 14,
   },
   logRowAlt: {
     backgroundColor: colors.white,

@@ -27,6 +27,7 @@ import MaintenanceScreen from '../screens/auth/MaintenanceScreen';
 import ChooseWorkScreen from '../screens/worker/ChooseWorkScreen';
 import TodayScreen from '../screens/worker/TodayScreen';
 import WorkerReportScreen from '../screens/worker/WorkerReportScreen';
+import WorkerReviewReportScreen from '../screens/worker/WorkerReviewReportScreen';
 import WorkerTaskDetailScreen from '../screens/worker/WorkerTaskDetailScreen';
 import WorkerReportIssueScreen from '../screens/worker/WorkerReportIssueScreen';
 import IssuesScreen from '../screens/admin/IssuesScreen';
@@ -543,6 +544,7 @@ export default function AppNavigator() {
             <Stack.Screen name="WorkerRoot" component={ResponsiveWorkerLayout} />
             <Stack.Screen name="WorkerTaskDetail" component={WorkerTaskDetailScreen} />
             <Stack.Screen name="WorkerReportIssue" component={WorkerReportIssueScreen} />
+            <Stack.Screen name="WorkerReviewReport" component={WorkerReviewReportScreen} />
             <Stack.Screen name="AuthConfirmed" component={AuthConfirmedScreen} />
             <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
             <Stack.Screen name="NotFound" component={NotFoundScreen} />

@@ -117,7 +117,7 @@ function getReportStatusMeta(status) {
   }
 }
 
-export default function WorkerReportScreen({ route }) {
+export default function WorkerReportScreen({ route, navigation }) {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
@@ -324,12 +324,9 @@ export default function WorkerReportScreen({ route }) {
     );
   };
 
+  // Submitting only happens on the Review screen, after the worker has checked everything
   const handleOpenSubmitPreview = (targetDate = selectedDate) => {
-    if (targetDate !== selectedDate) {
-      setSelectedDate(targetDate);
-    }
-    setOverallNote(report?.worker_note || '');
-    setPreviewModalVisible(true);
+    navigation.navigate('WorkerReviewReport', { reportDate: targetDate });
   };
 
   const handleConfirmSubmit = () => {
@@ -522,7 +519,7 @@ export default function WorkerReportScreen({ route }) {
           >
             <Ionicons name="send-outline" size={18} color={colors.white} />
             <Text style={styles.submitBtnText}>
-              {isReturned ? 'Resubmit Daily Group Report' : 'Submit Daily Group Report'}
+              {isReturned ? 'Review & Resubmit Report' : 'Review Daily Group Report'}
             </Text>
           </TouchableOpacity>
         )}
@@ -595,7 +592,7 @@ export default function WorkerReportScreen({ route }) {
                   onPress={() => handleOpenSubmitPreview(item.date)}
                   {...a11yRole('button')}
                 >
-                  <Text style={styles.smallSubmitBtnText}>Submit</Text>
+                  <Text style={styles.smallSubmitBtnText}>Review</Text>
                 </TouchableOpacity>
               </View>
             ))}

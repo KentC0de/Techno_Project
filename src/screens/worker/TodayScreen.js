@@ -426,6 +426,11 @@ export default function TodayScreen({ navigation, route }) {
   // Checkbox: only a temporary (draft) state. Nothing is submitted here.
   const handleToggleComplete = async (task) => {
     if (mutatingRuleId) return; // ignore taps while a change is saving
+    const dayReport = reportStatusByDate[task.due_date];
+    if (task.log?.status === 'submitted' || task.log?.status === 'done' || dayReport === 'submitted' || dayReport === 'reviewed') {
+      toast.error(`The daily group report for ${formatDisplayDate(task.due_date)} was already submitted, so this task is locked.`);
+      return;
+    }
     const isChecked = task.log?.status === 'draft';
     if (!isChecked) {
       try {
@@ -793,7 +798,7 @@ export default function TodayScreen({ navigation, route }) {
           const reportDate = notif?.data?.report_date || notif?.due_date || notif?.data?.due_date;
           if (notif?.type === 'report_reviewed' || notif?.type === 'report_returned' || notif?.type === 'task_assigned') {
             if (navigation?.navigate) {
-              navigation.navigate('WorkerReportTab', { reportDate: reportDate || currentDateStr });
+              navigation.navigate('WorkerReviewReport', { reportDate: reportDate || currentDateStr });
             }
           }
         }}
@@ -1190,9 +1195,14 @@ export default function TodayScreen({ navigation, route }) {
       {/* Sticky submit: the single next step once tasks are recorded */}
       {!selectMode && (
         <View style={styles.submitBar}>
+          {reportStatusByDate[currentDateStr] === 'submitted' || reportStatusByDate[currentDateStr] === 'reviewed' ? (
+            <Text style={{ fontSize: 12, color: colors.textSecondary, textAlign: 'center', marginBottom: 8 }}>
+              The report for this date is already submitted, so its tasks are locked.
+            </Text>
+          ) : null}
           <TouchableOpacity
             style={styles.submitBarBtn}
-            onPress={() => navigation.navigate('WorkerReportTab', { reportDate: currentDateStr })}
+            onPress={() => navigation.navigate('WorkerReviewReport', { reportDate: currentDateStr })}
             activeOpacity={0.85}
             {...a11yRole('button')}
             accessibilityLabel="Review Daily Group Report"
@@ -1271,7 +1281,7 @@ export default function TodayScreen({ navigation, route }) {
             style={styles.stickyReportBtn}
             onPress={() => {
               if (navigation?.navigate) {
-                navigation.navigate('WorkerReportTab', { reportDate: currentDateStr });
+                navigation.navigate('WorkerReviewReport', { reportDate: currentDateStr });
               }
             }}
             activeOpacity={0.85}

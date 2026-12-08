@@ -82,8 +82,7 @@ export default function TaskCard({
             isChecked && styles.checkboxOn,
             !canToggle && styles.checkboxLocked,
           ]}
-          onPress={() => canToggle && onToggleComplete && onToggleComplete(task)}
-          disabled={!canToggle}
+          onPress={() => onToggleComplete && canEdit && onToggleComplete(task)}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: isChecked, disabled: !canToggle }}

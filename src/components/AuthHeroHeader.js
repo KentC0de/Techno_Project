@@ -14,18 +14,44 @@ try {
 }
 
 // Rounded header block used by the worker Sign in / Create account screens.
-export default function AuthHeroHeader({ title, onBack = null, rightLabel = '', onRightPress = null }) {
+// centerLogo: shows the logo centered (no title, no right link) for the main Sign in screen.
+export default function AuthHeroHeader({
+  title = '',
+  onBack = null,
+  rightLabel = '',
+  onRightPress = null,
+  centerLogo = false,
+}) {
   const insets = useSafeAreaInsets();
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, centerLogo && styles.wrapFlat]}>
       {loginBg ? <Image source={loginBg} style={styles.bg} resizeMode="cover" /> : null}
       <LinearGradient
         colors={AUTH_GRADIENT}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={[StyleSheet.absoluteFill, { opacity: loginBg ? AUTH_OVERLAY_OPACITY : 1 }]}
+        style={[StyleSheet.absoluteFill, { opacity: loginBg ? (centerLogo ? 0.62 : AUTH_OVERLAY_OPACITY) : 1 }]}
       />
+      {centerLogo ? (
+        <View style={[styles.logoContent, { paddingTop: insets.top + 14 }]}>
+          {onBack ? (
+            <TouchableOpacity
+              style={[styles.backBtn, styles.backAbs, { top: insets.top + 14 }]}
+              onPress={onBack}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="chevron-back" size={22} color="#142D4E" />
+            </TouchableOpacity>
+          ) : null}
+          <View style={styles.logoBox}>
+            <Ionicons name="sunny" size={38} color="#142D4E" />
+          </View>
+          <Text style={styles.logoText}>KIRAHON</Text>
+          <Text style={styles.logoSub}>SOLAR POWER PLANT</Text>
+        </View>
+      ) : (
       <View style={[styles.content, { paddingTop: insets.top + 14 }]}>
         <View style={styles.topRow}>
           {onBack ? (
@@ -56,11 +82,32 @@ export default function AuthHeroHeader({ title, onBack = null, rightLabel = '', 
         </View>
         <Text style={styles.title}>{title}</Text>
       </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapFlat: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+  logoContent: {
+    minHeight: 270,
+    paddingHorizontal: 20,
+    paddingBottom: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backAbs: { position: 'absolute', left: 20, zIndex: 2 },
+  logoBox: {
+    width: 76,
+    height: 76,
+    borderRadius: 20,
+    backgroundColor: AUTH_ACCENT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  logoText: { color: '#FFFFFF', fontSize: 26, fontWeight: '800', letterSpacing: 5 },
+  logoSub: { color: '#E2E8F0', fontSize: 11, fontWeight: '600', letterSpacing: 3, marginTop: 4 },
   wrap: {
     borderBottomLeftRadius: 32,
     borderBottomRightRadius: 32,

@@ -57,10 +57,8 @@ export default function WorkerLoginScreen({ navigation }) {
           bounces={false}
         >
           <AuthHeroHeader
-            title={'Sign in to\nContinue'}
+            centerLogo
             onBack={navigation?.canGoBack && navigation.canGoBack() ? () => navigation.goBack() : null}
-            rightLabel="Sign up"
-            onRightPress={() => navigation.navigate('WorkerSignUp')}
           />
 
           <View style={styles.body}>

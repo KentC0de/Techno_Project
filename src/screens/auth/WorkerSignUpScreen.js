@@ -134,10 +134,8 @@ export default function WorkerSignUpScreen({ navigation }) {
           bounces={false}
         >
           <AuthHeroHeader
-            title={'Create your\naccount'}
+            centerLogo
             onBack={() => navigation.goBack()}
-            rightLabel="Sign in"
-            onRightPress={() => navigation.navigate('WorkerLogin')}
           />
 
           <View style={styles.body}>

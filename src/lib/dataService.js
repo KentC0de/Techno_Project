@@ -385,6 +385,7 @@ export async function fetchScheduleRules(filter = null) {
             )
           )
         `)
+        .order('id', { ascending: true })
         .range(page * pageSize, (page + 1) * pageSize - 1);
 
       if (equipmentId) {
@@ -1121,7 +1122,7 @@ export async function fetchTaskLogs(rangeStartOrRuleIds = null, rangeEnd = null)
     let hasMore = true;
 
     while (hasMore) {
-      let query = supabase.from('task_logs').select('*').range(page * pageSize, (page + 1) * pageSize - 1);
+      let query = supabase.from('task_logs').select('*').order('id', { ascending: true }).range(page * pageSize, (page + 1) * pageSize - 1);
 
       if (Array.isArray(rangeStartOrRuleIds)) {
         if (rangeStartOrRuleIds.length > 0) {

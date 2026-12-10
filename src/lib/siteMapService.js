@@ -31,40 +31,147 @@ export async function fetchSiteMapCells() {
 
 // Maintenance tasks that clean / cut an area ("PV Module Cleaning - Area 1", "Grass Cutting - Area 2").
 // An area counts as done when one of its tasks was approved by the admin (status 'done') inside the window.
-const ACTIVITY_GROUP_PATTERN = { module: '%Module Cleaning%', pathway: '%Grass%' };
+// A task belongs to an activity when its equipment has an area AND the group or equipment name matches.
+const ACTIVITY_KEYWORDS = {
+  module: ['module'],
+  pathway: ['grass', 'pathway'],
+  undertable: ['under-table', 'under table', 'undertable'],
+};
 
+// Which cleaning activity (if any) a scheduled task belongs to. Needs equipment with an area.
+// Used by the worker app to decide whether to show the panel picker.
+export function taskActivityFor(equipment) {
+  if (!equipment || !AREAS.includes(equipment.area)) return null;
+  const groupName = equipment.group?.name;
+  return ['module', 'pathway', 'undertable'].find((a) => matchesActivity(a, groupName, equipment.name)) || null;
+}
+
+// Panels picked for one task day, with who picked each one
+export async function fetchTaskPanelRows(ruleId, dueDate) {
+  const { data, error } = await supabase
+    .from('task_panels')
+    .select('cell_id, selected_by')
+    .eq('rule_id', ruleId)
+    .eq('due_date', dueDate);
+  if (error) throw error;
+  return data || [];
+}
+
+// Panels a worker picked for one task day (anyone)
+export async function fetchTaskPanels(ruleId, dueDate) {
+  return (await fetchTaskPanelRows(ruleId, dueDate)).map((r) => r.cell_id);
+}
+
+// Saves YOUR panel selection for one task day. Panels saved by teammates are never changed or removed.
+export async function saveTaskPanels({ ruleId, dueDate, cellIds, userId }) {
+  const rows = await fetchTaskPanelRows(ruleId, dueDate);
+  const mine = rows.filter((r) => r.selected_by === userId).map((r) => r.cell_id);
+  const everyone = new Set(rows.map((r) => r.cell_id));
+  const keep = new Set(cellIds);
+  const toRemove = mine.filter((id) => !keep.has(id));
+  const toAdd = cellIds.filter((id) => !everyone.has(id));
+  if (toRemove.length) {
+    const del = await supabase
+      .from('task_panels')
+      .delete()
+      .eq('rule_id', ruleId)
+      .eq('due_date', dueDate)
+      .eq('selected_by', userId)
+      .in('cell_id', toRemove);
+    if (del.error) throw del.error;
+  }
+  if (toAdd.length) {
+    const ins = await supabase
+      .from('task_panels')
+      .insert(toAdd.map((cell_id) => ({ rule_id: ruleId, due_date: dueDate, cell_id, selected_by: userId })));
+    if (ins.error) throw ins.error;
+  }
+}
+
+function matchesActivity(activity, ...names) {
+  const words = ACTIVITY_KEYWORDS[activity];
+  if (!words) return false;
+  const text = names.filter(Boolean).join(' ').toLowerCase();
+  return words.some((w) => text.includes(w));
+}
+
+// Returns { 'Area 1': { count, last, dates: ['2026-12-08', ...], panelIds, unpicked }, ... } (only areas with an approved task).
 export async function fetchApprovedAreaTasks({ activity, start, end }) {
-  const pattern = ACTIVITY_GROUP_PATTERN[activity];
-  if (!pattern || !start || !end) return {};
-  const g = await supabase.from('groups').select('id').ilike('name', pattern);
-  if (g.error) throw g.error;
-  const groupIds = (g.data || []).map((x) => x.id);
-  if (!groupIds.length) return {};
-  const eq = await supabase.from('equipment').select('id, area').in('group_id', groupIds).not('area', 'is', null);
+  if (!ACTIVITY_KEYWORDS[activity] || !start || !end) return {};
+  const eq = await supabase
+    .from('equipment')
+    .select('id, name, area, group:groups(name)')
+    .not('area', 'is', null);
   if (eq.error) throw eq.error;
-  const areaByEquipment = Object.fromEntries((eq.data || []).map((e) => [e.id, e.area]));
+  const areaByEquipment = {};
+  (eq.data || []).forEach((e) => {
+    const groupName = Array.isArray(e.group) ? e.group[0]?.name : e.group?.name;
+    if (matchesActivity(activity, groupName, e.name)) areaByEquipment[e.id] = e.area;
+  });
   const equipmentIds = Object.keys(areaByEquipment);
   if (!equipmentIds.length) return {};
+
   const rules = await supabase.from('schedule_rules').select('id, equipment_id').in('equipment_id', equipmentIds);
   if (rules.error) throw rules.error;
   const areaByRule = Object.fromEntries((rules.data || []).map((r) => [r.id, areaByEquipment[r.equipment_id]]));
   const ruleIds = Object.keys(areaByRule);
   if (!ruleIds.length) return {};
-  const logs = await supabase
-    .from('task_logs')
-    .select('rule_id, due_date')
-    .in('rule_id', ruleIds)
-    .eq('status', 'done')
-    .gte('due_date', start)
-    .lte('due_date', end)
-    .limit(5000);
-  if (logs.error) throw logs.error;
+
+  // chunk the id list so the request never gets too long
+  const logs = [];
+  for (let i = 0; i < ruleIds.length; i += 150) {
+    const res = await supabase
+      .from('task_logs')
+      .select('rule_id, due_date')
+      .in('rule_id', ruleIds.slice(i, i + 150))
+      .eq('status', 'done')
+      .gte('due_date', start)
+      .lte('due_date', end)
+      .order('due_date', { ascending: true })
+      .limit(5000);
+    if (res.error) throw res.error;
+    logs.push(...(res.data || []));
+  }
+
+  // Panels the workers picked for those approved task days (table may not exist yet: then whole areas are used)
+  const panelsByLog = {};
+  if (logs.length) {
+    for (let i = 0; i < ruleIds.length; i += 150) {
+      const res = await supabase
+        .from('task_panels')
+        .select('rule_id, due_date, cell_id')
+        .in('rule_id', ruleIds.slice(i, i + 150))
+        .gte('due_date', start)
+        .lte('due_date', end)
+        .limit(10000);
+      if (res.error) {
+        if (isSiteMapSetupError(res.error)) break;
+        throw res.error;
+      }
+      (res.data || []).forEach((p) => {
+        const key = `${p.rule_id}_${p.due_date}`;
+        (panelsByLog[key] = panelsByLog[key] || []).push(p.cell_id);
+      });
+    }
+  }
+
+  // panelIds = only the panels the workers picked in approved tasks. An approved task with no panels picked
+  // does NOT color anything; it is only counted in `unpicked`.
   const out = {};
-  (logs.data || []).forEach((l) => {
+  logs.forEach((l) => {
     const a = areaByRule[l.rule_id];
     if (!a) return;
-    const cur = out[a] || { count: 0, last: l.due_date };
-    out[a] = { count: cur.count + 1, last: l.due_date > cur.last ? l.due_date : cur.last };
+    const cur = out[a] || { count: 0, last: l.due_date, dates: [], panelIds: [], unpicked: 0 };
+    cur.count += 1;
+    if (l.due_date > cur.last) cur.last = l.due_date;
+    if (!cur.dates.includes(l.due_date)) cur.dates.push(l.due_date);
+    const picked = panelsByLog[`${l.rule_id}_${l.due_date}`];
+    if (picked && picked.length) {
+      picked.forEach((id) => { if (!cur.panelIds.includes(id)) cur.panelIds.push(id); });
+    } else {
+      cur.unpicked += 1;
+    }
+    out[a] = cur;
   });
   return out;
 }

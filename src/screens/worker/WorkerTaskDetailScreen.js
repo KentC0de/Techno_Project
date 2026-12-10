@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { useWorkerGroups } from '../../hooks/useWorkerGroups';
 import {
@@ -18,6 +18,9 @@ import TaskStatusChip from '../../components/TaskStatusChip';
 import FrequencyBadge from '../../components/FrequencyBadge';
 import IssueStatusChip from '../../components/IssueStatusChip';
 import PhotoStrip from '../../components/PhotoStrip';
+import PanelPicker from '../../components/PanelPicker';
+import { useToast } from '../../components/feedback';
+import { taskActivityFor, fetchTaskPanelRows, fetchProfileNames, saveTaskPanels } from '../../lib/siteMapService';
 import { a11yRole } from '../../utils/a11y';
 import { colors } from '../../theme';
 
@@ -29,10 +32,11 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
   const ruleId = route?.params?.ruleId || null;
   const dueDate = route?.params?.dueDate || null;
   const todayStr = formatDate(new Date());
+  const toast = useToast();
+  const queryClient = useQueryClient();
 
-  const { groups, groupByUser } = useWorkerGroups();
+  const { groupByUser } = useWorkerGroups();
   const myGroupId = user?.id ? groupByUser[user.id] : null;
-  const myGroup = myGroupId ? groups.find((g) => g.id === myGroupId) : null;
 
   const { data: rules = [], isLoading: rulesLoading } = useQuery({
     queryKey: ['schedule_rules', user?.id],
@@ -80,6 +84,73 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
     .filter(Boolean)
     .join(' • ');
 
+  // Panels worked on (Module Cleaning, Grass Cutting, Under-table): shows only that area's site map
+  const panelActivity = taskActivityFor(equipment);
+  const { data: panelRows, isLoading: panelsLoading } = useQuery({
+    queryKey: ['task_panels', ruleId, dueDate],
+    queryFn: () => fetchTaskPanelRows(ruleId, dueDate),
+    enabled: !!ruleId && !!dueDate && !!panelActivity,
+    staleTime: 0,
+    refetchInterval: 15 * 1000, // pick up what teammates save while this screen is open
+    retry: false,
+  });
+  // Yours (can be changed) vs saved by teammates (shown in their own color, locked)
+  const savedPanels = useMemo(
+    () => (panelRows || []).filter((r) => r.selected_by === user?.id).map((r) => r.cell_id),
+    [panelRows, user?.id]
+  );
+  const teammatePanelRows = useMemo(
+    () => (panelRows || []).filter((r) => r.selected_by !== user?.id),
+    [panelRows, user?.id]
+  );
+  const teammatePanels = useMemo(() => teammatePanelRows.map((r) => r.cell_id), [teammatePanelRows]);
+  const teammateIds = useMemo(
+    () => [...new Set(teammatePanelRows.map((r) => r.selected_by).filter(Boolean))],
+    [teammatePanelRows]
+  );
+  const { data: teammateNames } = useQuery({
+    queryKey: ['task_panel_people', teammateIds.join(',')],
+    queryFn: async () => {
+      try {
+        return await fetchProfileNames(teammateIds);
+      } catch (_) {
+        return {};
+      }
+    },
+    enabled: teammateIds.length > 0,
+    staleTime: 5 * 60 * 1000,
+  });
+  const teammateLabel = teammateIds
+    .map((id) => (teammateNames?.[id] || 'a teammate').split(' ')[0])
+    .join(', ');
+  const [pickedPanels, setPickedPanels] = useState([]);
+  const [savingPanels, setSavingPanels] = useState(false);
+  // Reset your picks only when YOUR saved panels change (not when a teammate saves)
+  const savedKey = [...savedPanels].sort().join(',');
+  useEffect(() => {
+    setPickedPanels(savedPanels);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedKey]);
+  const panelsDirty = useMemo(() => {
+    const a = [...savedPanels].sort().join(',');
+    const b = [...pickedPanels].sort().join(',');
+    return a !== b;
+  }, [savedPanels, pickedPanels]);
+
+  const handleSavePanels = async () => {
+    setSavingPanels(true);
+    try {
+      await saveTaskPanels({ ruleId, dueDate, cellIds: pickedPanels, userId: user?.id });
+      await queryClient.invalidateQueries({ queryKey: ['task_panels'] });
+      await queryClient.invalidateQueries({ queryKey: ['sitemap_approved_tasks'] });
+      toast.success('Panels saved');
+    } catch (err) {
+      toast.error(err?.message || 'Could not save the panels.');
+    } finally {
+      setSavingPanels(false);
+    }
+  };
+
   const goBack = () => {
     if (navigation?.canGoBack?.()) navigation.goBack();
     else navigation?.navigate?.('WorkerRoot');
@@ -88,7 +159,7 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
   const header = (
     <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
       <TouchableOpacity style={styles.backBtn} onPress={goBack} {...a11yRole('button')} accessibilityLabel="Go back">
-        <Ionicons name="chevron-back" size={22} color={colors.white} />
+        <Ionicons name="arrow-back" size={20} color={colors.dark} />
       </TouchableOpacity>
       <Text style={styles.headerTitle}>Task Details</Text>
       <View style={{ width: 40 }} />
@@ -120,41 +191,58 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
       ) : (
         <>
           <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 110 + insets.bottom }]}>
-            <View style={styles.hero}>
-              <View style={styles.heroIcon}>
-                <Ionicons name="construct-outline" size={26} color={colors.primary} />
+            <View style={styles.sheet}>
+              <View style={styles.titleRow}>
+                <Text style={styles.sheetTitle}>{equipment?.name || 'Equipment'}</Text>
+                <TaskStatusChip status={state} />
               </View>
-              {location ? <Text style={styles.eyebrow}>{location}</Text> : null}
-              <Text style={styles.title}>{equipment?.name || 'Equipment'}</Text>
-              <TaskStatusChip status={state} />
-            </View>
+              {location ? <Text style={styles.sheetDesc}>{location}</Text> : null}
+              {rule.notes ? <Text style={styles.sheetDesc}>{rule.notes}</Text> : null}
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Task information</Text>
-              <InfoRow icon="calendar-outline" label="Scheduled date" value={formatDisplayDate(dueDate)} />
-              <InfoRow icon="people-outline" label="Assigned group" value={myGroup?.name || rule.worker_group?.name || 'Unassigned'} />
-              <View style={styles.infoRow}>
-                <View style={styles.infoIcon}>
-                  <Ionicons name="repeat-outline" size={18} color={colors.primaryDark} />
+              <View style={styles.datesRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>Scheduled date</Text>
+                  <View style={styles.dateLine}>
+                    <Ionicons name="calendar-outline" size={16} color={colors.textSecondary} />
+                    <Text style={styles.dateText}>{formatDisplayDate(dueDate)}</Text>
+                  </View>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.infoLabel}>Frequency</Text>
-                  <View style={{ marginTop: 3, alignSelf: 'flex-start' }}>
+                  <Text style={styles.label}>Frequency</Text>
+                  <View style={styles.dateLine}>
                     <FrequencyBadge freq={rule.frequency} size="small" />
                   </View>
                 </View>
               </View>
-              {equipment?.unit_count > 1 ? (
-                <InfoRow icon="layers-outline" label="Units" value={`${equipment.unit_count}`} />
+
+              {panelActivity ? (
+                <>
+                  <View style={styles.sectionRow}>
+                    <Text style={styles.sectionTitle}>Panels worked on</Text>
+                    <Text style={styles.sectionCount}>{pickedPanels.length + teammatePanels.length} saved</Text>
+                  </View>
+                  {panelsLoading ? (
+                    <ActivityIndicator color={colors.primary} />
+                  ) : (
+                    <View style={styles.panelBox}>
+                      <PanelPicker
+                        area={equipment.area}
+                        selectedIds={pickedPanels}
+                        onChange={setPickedPanels}
+                        disabled={reportLocked}
+                        lockedIds={teammatePanels}
+                        lockedLabel="saved by a teammate"
+                      />
+                      {teammatePanels.length > 0 ? (
+                        <Text style={styles.teammateNote}>
+                          {teammatePanels.length} panel{teammatePanels.length === 1 ? '' : 's'} already saved by {teammateLabel}
+                        </Text>
+                      ) : null}
+                    </View>
+                  )}
+                </>
               ) : null}
             </View>
-
-            {rule.notes ? (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>Instructions</Text>
-                <Text style={styles.body}>{rule.notes}</Text>
-              </View>
-            ) : null}
 
             {log?.notes && log.result !== 'issue' ? (
               <View style={styles.card}>
@@ -163,6 +251,7 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
               </View>
             ) : null}
 
+            {issuesLoading || issues.length > 0 ? (
             <View style={styles.card}>
               <View style={styles.cardTitleRow}>
                 <Text style={styles.cardTitle}>Reported issues</Text>
@@ -170,8 +259,6 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
               </View>
               {issuesLoading ? (
                 <ActivityIndicator color={colors.primary} />
-              ) : issues.length === 0 ? (
-                <Text style={styles.muted}>No issues reported for this task.</Text>
               ) : (
                 issues.map((i) => (
                   <View key={i.id} style={styles.issueItem}>
@@ -189,28 +276,40 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
                 ))
               )}
             </View>
+            ) : null}
 
-            <View style={styles.note}>
-              <Ionicons name="information-circle-outline" size={18} color={colors.primaryDark} />
-              <Text style={styles.noteText}>
-                Reporting an issue does not mark the task as completed. Tick the task on the Today list when the work is done.
-              </Text>
-            </View>
           </ScrollView>
 
           <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
             {reportLocked ? (
-              <Text style={styles.lockedText}>This day's report was already submitted, so new issues can't be added.</Text>
+              <Text style={styles.lockedText}>This day's report was already submitted, so changes are closed.</Text>
             ) : (
-              <TouchableOpacity
-                style={styles.issueBtn}
-                onPress={() => navigation.navigate('WorkerReportIssue', { ruleId, dueDate })}
-                activeOpacity={0.85}
-                {...a11yRole('button')}
-              >
-                <Ionicons name="alert-circle-outline" size={20} color="#92400E" />
-                <Text style={styles.issueBtnText}>Report Issue</Text>
-              </TouchableOpacity>
+              <View style={styles.footerRow}>
+                <TouchableOpacity
+                  style={styles.issueBtn}
+                  onPress={() => navigation.navigate('WorkerReportIssue', { ruleId, dueDate })}
+                  activeOpacity={0.85}
+                  {...a11yRole('button')}
+                >
+                  <Ionicons name="alert-circle-outline" size={20} color="#92400E" />
+                  <Text style={styles.issueBtnText}>Report Issue</Text>
+                </TouchableOpacity>
+                {panelActivity ? (
+                  <TouchableOpacity
+                    style={[styles.savePanelsBtn, (!panelsDirty || savingPanels) && styles.savePanelsBtnOff]}
+                    onPress={handleSavePanels}
+                    disabled={!panelsDirty || savingPanels}
+                    activeOpacity={0.85}
+                    {...a11yRole('button')}
+                  >
+                    {savingPanels ? (
+                      <ActivityIndicator color={colors.white} />
+                    ) : (
+                      <Text style={styles.savePanelsText}>{panelsDirty ? 'Save panels' : 'Panels saved'}</Text>
+                    )}
+                  </TouchableOpacity>
+                ) : null}
+              </View>
             )}
           </View>
         </>
@@ -219,32 +318,66 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
   );
 }
 
-function InfoRow({ icon, label, value }) {
-  return (
-    <View style={styles.infoRow}>
-      <View style={styles.infoIcon}>
-        <Ionicons name={icon} size={18} color={colors.primaryDark} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.infoLabel}>{label}</Text>
-        <Text style={styles.infoValue}>{value}</Text>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
+  sheet: {
+    backgroundColor: colors.white,
+    borderRadius: 28,
+    padding: 20,
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+  },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  sheetTitle: { flex: 1, fontSize: 22, fontWeight: '800', color: colors.dark, lineHeight: 28 },
+  sheetDesc: { fontSize: 14, color: colors.textSecondary, lineHeight: 20 },
+  label: { fontSize: 12, color: colors.textMuted, fontWeight: '600', marginTop: 6 },
+  groupPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    backgroundColor: '#EFF6FF',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  groupDot: { width: 8, height: 8, borderRadius: 4 },
+  groupPillText: { fontSize: 13, fontWeight: '700', color: colors.dark },
+  datesRow: { flexDirection: 'row', gap: 12 },
+  dateLine: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  dateText: { fontSize: 14, fontWeight: '700', color: colors.dark },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 },
+  sectionTitle: { fontSize: 18, fontWeight: '800', color: colors.dark },
+  sectionCount: { fontSize: 12, fontWeight: '700', color: '#1D4ED8', backgroundColor: '#EFF6FF', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  teammateNote: { marginTop: 10, fontSize: 12, fontWeight: '600', color: '#1E3A8A' },
+  panelBox: { backgroundColor: '#F8FAFC', borderRadius: 18, padding: 10 },
+  footerRow: { flexDirection: 'row', gap: 10 },
   screen: { flex: 1, backgroundColor: colors.background },
   header: {
-    backgroundColor: colors.darkSurface,
-    paddingHorizontal: 12,
-    paddingBottom: 12,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  backBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { color: colors.white, fontSize: 17, fontWeight: '700' },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    color: colors.dark,
+    fontSize: 17,
+    fontWeight: '800',
+  },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   content: { padding: 16, gap: 12 },
   hero: {
@@ -275,6 +408,16 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   cardTitle: { fontSize: 14, fontWeight: '800', color: colors.dark },
+  savePanelsBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: '#142D4E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savePanelsBtnOff: { backgroundColor: colors.textMuted, opacity: 0.6 },
+  savePanelsText: { color: colors.white, fontSize: 15, fontWeight: '700' },
   cardTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   infoIcon: {
@@ -321,12 +464,13 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   issueBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     height: 48,
-    borderRadius: 12,
+    borderRadius: 14,
     backgroundColor: '#FEF3C7',
     borderWidth: 1,
     borderColor: '#F59E0B',

@@ -22,6 +22,11 @@ export default function TaskCard({
   canEdit = true,
   currentUserId = null,
   profileMap = null,
+  selectMode = false,
+  selected = false,
+  selectLocked = false,
+  onToggleSelect = null,
+  tint = null, // optional pastel background for the card
 }) {
   const [lightboxUri, setLightboxUri] = useState(null);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -60,7 +65,9 @@ export default function TaskCard({
     : null;
 
   const isChecked = isDraft || isSubmitted || isDone;
-  const canToggle = canEdit && !isSubmitted && !isDone && !!onToggleComplete;
+  // In select mode the same checkbox picks tasks for the bulk action (no second checkbox)
+  const canToggle = selectMode ? !selectLocked : canEdit && !isSubmitted && !isDone && !!onToggleComplete;
+  const boxChecked = selectMode ? selected : isChecked;
   const isMyDraft = isDraft && log?.done_by && currentUserId && log.done_by === currentUserId;
   const hasNotesOrPhotos = !!notes || !!log?.notes || photoUrls.length > 0;
 
@@ -68,6 +75,7 @@ export default function TaskCard({
     <View
       style={[
         styles.card,
+        tint && { backgroundColor: tint, borderRadius: 16, borderBottomWidth: 0, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 8 },
         isOverdue && isPendingOrOverdue && styles.overdueCard,
         isDone && styles.doneCard,
         isReturned && styles.rejectedCard,
@@ -79,16 +87,24 @@ export default function TaskCard({
         <TouchableOpacity
           style={[
             styles.checkbox,
-            isChecked && styles.checkboxOn,
+            boxChecked && styles.checkboxOn,
             !canToggle && styles.checkboxLocked,
           ]}
-          onPress={() => onToggleComplete && canEdit && onToggleComplete(task)}
+          onPress={() => {
+            if (selectMode) {
+              if (!selectLocked && onToggleSelect) onToggleSelect(task);
+              return;
+            }
+            if (onToggleComplete && canEdit) onToggleComplete(task);
+          }}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           accessibilityRole="checkbox"
-          accessibilityState={{ checked: isChecked, disabled: !canToggle }}
-          accessibilityLabel={`Mark ${equipment?.name || 'task'} as completed`}
+          accessibilityState={{ checked: boxChecked, disabled: !canToggle }}
+          accessibilityLabel={
+            selectMode ? `Select ${equipment?.name || 'task'}` : `Mark ${equipment?.name || 'task'} as completed`
+          }
         >
-          {isChecked ? <Ionicons name="checkmark" size={18} color="#FFFFFF" /> : null}
+          {boxChecked ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -112,7 +128,7 @@ export default function TaskCard({
           {taskState !== 'pending' && taskState !== 'overdue' && !isDraftCompleted ? (
             <TaskStatusChip status={taskState} size="small" />
           ) : null}
-          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          <Ionicons name="chevron-forward" size={18} color="#94A3B8" style={styles.rowChevron} />
         </TouchableOpacity>
       </View>
 
@@ -245,48 +261,43 @@ export default function TaskCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.white,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 8,
+    backgroundColor: 'transparent',
+    borderRadius: 0,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderLight,
+    paddingHorizontal: 2,
+    paddingVertical: 4,
+    marginBottom: 0,
   },
   overdueCard: {
-    borderColor: '#FCA5A5',
-    backgroundColor: '#FFFBFB',
+    backgroundColor: '#FEF2F2',
+    borderRadius: 16,
+    paddingHorizontal: 12,
   },
   doneCard: {
-    borderColor: '#C9DCF0',
-    backgroundColor: '#F5F7FA',
+    backgroundColor: '#ECFDF5',
+    borderRadius: 16,
+    paddingHorizontal: 12,
   },
   rejectedCard: {
-    borderColor: '#FCA5A5',
-    backgroundColor: '#FFFBFB',
+    backgroundColor: '#FFFBEB',
+    borderRadius: 16,
+    paddingHorizontal: 12,
   },
   checkbox: {
-    width: 26,
-    height: 26,
-    borderRadius: 7,
-    borderWidth: 2,
-    borderColor: colors.primary,
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#B8C2D0',
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxOn: { backgroundColor: colors.primary },
-  checkboxLocked: { opacity: 0.55 },
-  rowTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
-  issuePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    marginLeft: 6,
-    backgroundColor: '#FEF3C7',
-    borderRadius: 999,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+  checkboxOn: {
+    backgroundColor: '#142D4E',
+    borderColor: '#142D4E',
   },
   issuePillText: { fontSize: 11, fontWeight: '700', color: '#92400E' },
   unitRowMain: {
@@ -296,6 +307,14 @@ const styles = StyleSheet.create({
     minHeight: 44,
     gap: 10,
   },
+  rowTap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+  },
+  rowChevron: { marginLeft: 'auto' },
   equipNameWrap: {
     flex: 1,
     flexDirection: 'row',
@@ -304,7 +323,7 @@ const styles = StyleSheet.create({
   },
   equipmentName: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '500',
     color: colors.textPrimary,
     flexShrink: 1,
   },

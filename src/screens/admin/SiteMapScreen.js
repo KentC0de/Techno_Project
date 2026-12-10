@@ -115,7 +115,9 @@ export default function SiteMapScreen() {
   const approvedQ = useQuery({
     queryKey: ['sitemap_approved_tasks', activity, approvedWindow.start, approvedWindow.end],
     queryFn: () => fetchApprovedAreaTasks({ activity, ...approvedWindow }),
-    staleTime: 60 * 1000,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchInterval: 30 * 1000,
     retry: false,
   });
   const approvedByArea = approvedQ.data || {};
@@ -158,9 +160,15 @@ export default function SiteMapScreen() {
   }, [cells, area]);
   const hasCells = blocks.some((b) => b.rows.length > 0);
 
+  // A panel is green only when it has a record, or an approved task's worker picked that exact panel
+  const isCellDone = (c) => {
+    if (recordByCell[c.id]) return true;
+    const ap = approvedByArea[c.area];
+    return Boolean(ap && ap.panelIds.includes(c.id));
+  };
   const perArea = AREAS.map((a) => ({
     area: a,
-    done: records.filter((r) => r.round === activeRound && cellById[r.cell_id]?.area === a).length,
+    done: cells.filter((c) => c.area === a && isCellDone(c)).length,
   }));
   const totalDone = perArea.reduce((sum, a) => sum + a.done, 0);
   const selected = selectedId ? cellById[selectedId] : null;
@@ -318,7 +326,7 @@ export default function SiteMapScreen() {
                                     c.gap ? (
                                       <View key={c.key} style={styles.gap} />
                                     ) : (
-                                      <MapCell key={c.id} cell={c} done={Boolean(recordByCell[c.id]) || Boolean(approvedByArea[c.area])} selected={c.id === selectedId} dim={Boolean(query) && !String(c.label).toLowerCase().includes(query)} onPress={() => setSelectedId(c.id)} />
+                                      <MapCell key={c.id} cell={c} done={isCellDone(c)} selected={c.id === selectedId} dim={Boolean(query) && !String(c.label).toLowerCase().includes(query)} onPress={() => setSelectedId(c.id)} />
                                     )
                                   )}
                                 </View>
@@ -343,8 +351,13 @@ export default function SiteMapScreen() {
                     {cycleInfo?.start_date || cycleInfo?.end_date ? (
                       <Text style={styles.areaLine}>Schedule: {cycleInfo.start_date || '?'} to {cycleInfo.end_date || '?'}</Text>
                     ) : null}
+                    <Text style={styles.areaLine}>
+                      Approved tasks counted from {approvedWindow.start} to {approvedWindow.end}
+                    </Text>
                     {perArea.map((a) => (
-                      <Text key={a.area} style={styles.areaLine}>{a.area}: {a.done} completed</Text>
+                      <Text key={a.area} style={styles.areaLine}>
+                        {a.area}: {a.done} completed{approvedByArea[a.area] ? ` · ${approvedByArea[a.area].count} approved task${approvedByArea[a.area].count === 1 ? '' : 's'}` : ''}
+                      </Text>
                     ))}
                   </View>
                 </Panel>
@@ -356,12 +369,17 @@ export default function SiteMapScreen() {
                       <>
                         <Text style={styles.detailLine}>{selected.area} · Row {selected.row_no}{selected.inverter_no ? ` · Inverter ${selected.inverter_no}` : ''}</Text>
                         <Text style={styles.detailLine}>{activityLabel(activity)}</Text>
-                        {!selectedRecord && approvedByArea[selected.area] ? (
+                        {!selectedRecord && isCellDone(selected) ? (
                           <>
                             <Text style={styles.statusDone}>Completed (task approved)</Text>
                             <Text style={styles.detailLine}>
-                              {approvedByArea[selected.area].count} approved task{approvedByArea[selected.area].count === 1 ? '' : 's'} for {selected.area}, latest {approvedByArea[selected.area].last}
+                              {approvedByArea[selected.area].count} approved task{approvedByArea[selected.area].count === 1 ? '' : 's'} for {selected.area}, latest {approvedByArea[selected.area].last}. Dates: {approvedByArea[selected.area].dates.slice(-6).join(', ')}
                             </Text>
+                            {approvedByArea[selected.area].unpicked > 0 ? (
+                              <Text style={styles.detailLine}>
+                                {approvedByArea[selected.area].unpicked} approved task{approvedByArea[selected.area].unpicked === 1 ? '' : 's'} had no panels picked, so no panel is colored for {approvedByArea[selected.area].unpicked === 1 ? 'it' : 'them'}.
+                              </Text>
+                            ) : null}
                           </>
                         ) : null}
                         {selectedRecord ? (
@@ -372,7 +390,7 @@ export default function SiteMapScreen() {
                             </Text>
                             {selectedRecord.remarks ? <Text style={styles.detailLine}>Remarks: {selectedRecord.remarks}</Text> : null}
                           </>
-                        ) : approvedByArea[selected.area] ? null : (
+                        ) : isCellDone(selected) ? null : (
                           <Text style={styles.statusPending}>Pending</Text>
                         )}
                         {activity === 'pathway' ? (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,18 +6,16 @@ import {
   TouchableOpacity,
   StyleSheet,
   RefreshControl,
-  Platform,
   AppState,
-  StatusBar as RNStatusBar,
+  Animated,
+  Easing,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase, isConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
-import { useConnectionStatus } from '../../context/ConnectionStatusContext';
 import {
   fetchScheduleRules,
   fetchTaskLogs,
@@ -41,7 +39,8 @@ import Header from '../../components/Header';
 import TaskCard from '../../components/TaskCard';
 import ProgressBar from '../../components/ProgressBar';
 import FilterButton from '../../components/FilterButton';
-import MiniCalendarModal from '../../components/MiniCalendarModal';
+import MonthDropCalendar from '../../components/MonthDropCalendar';
+import RingProgress from '../../components/RingProgress';
 import { formatDisplayDate } from '../../utils/dateFormat';
 import Pagination from '../../components/Pagination';
 import EmptyState from '../../components/EmptyState';
@@ -54,8 +53,7 @@ import { useAction } from '../../hooks/useAction';
 import { useToast } from '../../components/feedback';
 import { getTaskState, computeTaskCounts, applyReportStatus } from '../../utils/taskStatus';
 import { a11yRole } from '../../utils/a11y';
-import WorkerNotificationsModal from '../../components/WorkerNotificationsModal';
-import { useNotificationsContext } from '../../context/NotificationsProvider';
+import WorkerHeader from '../../components/WorkerHeader';
 import { colors, layout } from '../../theme';
 
 const STATUS_FILTER_LABELS = {
@@ -101,9 +99,7 @@ const filterChipStyles = StyleSheet.create({
 
 export default function TodayScreen({ navigation, route }) {
   const { user } = useAuth();
-  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { status: connStatus, lastCheckedTime } = useConnectionStatus();
   const queryClient = useQueryClient();
   const runAction = useAction();
   const toast = useToast();
@@ -132,8 +128,6 @@ export default function TodayScreen({ navigation, route }) {
 
   const [refreshing, setRefreshing] = useState(false);
   const [mutatingRuleId, setMutatingRuleId] = useState(null);
-  const [notifModalVisible, setNotifModalVisible] = useState(false);
-  const { unreadCount: workerUnreadNotifs } = useNotificationsContext();
 
   // Load categories for system filter in FilterSheet
   const { data: categories = [] } = useQuery({
@@ -501,26 +495,6 @@ export default function TodayScreen({ navigation, route }) {
     });
   };
 
-  const handleStatusPress = () => {
-    const msg =
-      connStatus === 'connected'
-        ? `Supabase connected - Live\nLast checked: ${lastCheckedTime || 'Just now'}`
-        : connStatus === 'checking'
-        ? 'Checking Supabase connection...'
-        : 'Cannot reach Supabase (Offline / Demo Mode)';
-
-    runAction({
-      confirm: {
-        title: 'Connection Status',
-        message: msg,
-        confirmText: 'OK',
-        cancelText: 'Close',
-        tone: 'default',
-        icon: 'wifi-outline',
-      },
-    });
-  };
-
   // Week strip calculation
   const weekInfo = getWorkWeek(currentDateStr);
   const todayStr = formatDate(new Date());
@@ -638,21 +612,44 @@ export default function TodayScreen({ navigation, route }) {
     return new Map(workerData.allUsers.map((u) => [u.id, u.full_name]));
   }, [workerData]);
 
+  // A task is locked once its day's report is submitted, or the task itself was submitted / approved
+  const isTaskLocked = (t) => {
+    const dayReport = reportStatusByDate[t.due_date];
+    return (
+      t.log?.status === 'submitted' ||
+      t.log?.status === 'done' ||
+      dayReport === 'submitted' ||
+      dayReport === 'reviewed'
+    );
+  };
+
+  // Bulk "Mark completed": identical to ticking each checkbox. It only saves a draft check
+  // (never submitted). Submitting happens only from Review Daily Group Report.
   const handleBulkMarkCompleted = async (tasksToMark) => {
-    if (!tasksToMark || tasksToMark.length === 0) return;
-    const rows = tasksToMark.map((t) => ({
-      rule_id: t.rule_id,
-      due_date: t.due_date,
-      status: 'draft',
-      result: 'completed',
-      done_by: user?.id || null,
-    }));
-    if (isConfigured && supabase) {
-      const { error } = await supabase.from('task_logs').upsert(rows, { onConflict: 'rule_id,due_date' });
-      if (error) throw error;
+    const eligible = (tasksToMark || []).filter((t) => !isTaskLocked(t) && t.log?.status !== 'draft');
+    if (eligible.length === 0) {
+      throw new Error('These tasks are already checked or locked.');
     }
-    queryClient.invalidateQueries({ queryKey: ['task_logs'] });
-    queryClient.invalidateQueries({ queryKey: ['daily_report_detail'] });
+    const results = await Promise.allSettled(
+      eligible.map((t) =>
+        upsertTaskLog({
+          rule_id: t.rule_id,
+          due_date: t.due_date,
+          status: 'draft',
+          result: 'completed',
+          notes: null,
+          done_by: user?.id || null,
+        })
+      )
+    );
+    ['task_logs', 'taskLogs', 'daily_report_detail', 'daily_reports'].forEach((k) =>
+      queryClient.invalidateQueries({ queryKey: [k] })
+    );
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length > 0) {
+      throw new Error(`${failed.length} of ${eligible.length} tasks could not be saved. Please try again.`);
+    }
+    return eligible.length;
   };
 
   const toggleGroupExpanded = (groupName, defaultExpanded) => {
@@ -715,74 +712,31 @@ export default function TodayScreen({ navigation, route }) {
   const perf = computePerformance(selectedDateTasks);
 
   const [statusReason, setStatusReason] = useState('');
-  const [calendarVisible, setCalendarVisible] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false); // week card <-> full month calendar
+  // While the calendar is open the week strip collapses (it becomes the selected row of the month grid)
+  const weekAnim = useRef(new Animated.Value(0)).current; // 0 = week visible, 1 = collapsed
+  const [weekH, setWeekH] = useState(null);
+  useEffect(() => {
+    Animated.timing(weekAnim, {
+      toValue: calendarOpen ? 1 : 0,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [calendarOpen, weekAnim]);
 
-  const topInset = Math.max(
-    insets?.top || 0,
-    Platform.OS === 'android' ? (RNStatusBar.currentHeight || 0) : 0
-  );
-
-  const myFirstName = (() => {
-    const full = (workerData?.allUsers || []).find((u) => u.id === user?.id)?.full_name || '';
-    return full.trim().split(' ')[0] || '';
-  })();
-  const greeting = (() => {
-    const h = new Date().getHours();
-    if (h < 12) return 'Good morning,';
-    if (h < 18) return 'Good afternoon,';
-    return 'Good evening,';
-  })();
   const doneCount = taskCounts.completed + taskCounts.submitted + taskCounts.done;
   const donePct = taskCounts.total > 0 ? Math.min(100, Math.round((doneCount / taskCounts.total) * 100)) : 0;
-  const monthLabel = (() => {
-    const [yy, mm] = String(currentDateStr).split('-').map(Number);
-    if (!yy || !mm) return '';
-    return new Date(yy, mm - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' });
-  })();
-
-  const getStatusColor = () => {
-    if (connStatus === 'connected') return '#10B981';
-    if (connStatus === 'checking') return '#F59E0B';
-    return '#EF4444';
-  };
-
+  // Names of tasks still to do on the selected day (shown in the top summary card)
+  const pendingPreview = selectedDateTasks.filter((t) => {
+    const st = getTaskState(t.due_date, t.log, todayStr);
+    return st === 'pending' || st === 'overdue' || st === 'returned';
+  });
+  // Calm blue / slate family, so green, amber and red keep meaning done / returned / overdue
+  const GROUP_TINTS = ['#EFF6FF', '#F1F5F9', '#E0F2FE', '#EEF2FF'];
   return (
     <View style={styles.screen}>
-      {/* Greeting header */}
-      <View style={[styles.greetBar, { paddingTop: topInset + 10 }]}>
-        <View style={styles.greetAvatar}>
-          <Text style={styles.greetAvatarText}>{(myFirstName || 'W').slice(0, 1).toUpperCase()}</Text>
-        </View>
-        <View style={styles.greetTextWrap}>
-          <Text style={styles.greetHello}>{greeting}</Text>
-          <Text style={styles.greetName} numberOfLines={1}>{myFirstName || 'Worker'}</Text>
-        </View>
-        <TouchableOpacity
-          style={styles.dotTouch}
-          onPress={handleStatusPress}
-          activeOpacity={0.7}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          accessibilityLabel="Connection status"
-        >
-          <View style={[styles.statusDotOnly, { backgroundColor: getStatusColor() }]} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.greetBell}
-          onPress={() => setNotifModalVisible(true)}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Notifications"
-        >
-          <Ionicons name="notifications-outline" size={21} color="#142D4E" />
-          {workerUnreadNotifs > 0 && (
-            <View style={styles.workerBellBadge}>
-              <Text style={styles.workerBellBadgeText}>
-                {workerUnreadNotifs > 99 ? '99+' : workerUnreadNotifs}
-              </Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
+      <WorkerHeader title="Today" />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -790,79 +744,115 @@ export default function TodayScreen({ navigation, route }) {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
         }
       >
-        {/* Worker Notifications Modal */}
-      <WorkerNotificationsModal
-        visible={notifModalVisible}
-        onClose={() => setNotifModalVisible(false)}
-        onSelectNotification={(notif) => {
-          const reportDate = notif?.data?.report_date || notif?.due_date || notif?.data?.due_date;
-          if (notif?.type === 'report_reviewed' || notif?.type === 'report_returned' || notif?.type === 'task_assigned') {
-            if (navigation?.navigate) {
-              navigation.navigate('WorkerReviewReport', { reportDate: reportDate || currentDateStr });
-            }
-          }
-        }}
-      />
-
-        {/* Hero progress card */}
-        <View style={styles.heroCard}>
-          <View style={styles.heroTop}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroLabel}>Today's work</Text>
-              <Text style={styles.heroBig}>
-                {doneCount}
-                <Text style={styles.heroBigSub}>/{taskCounts.total}</Text>
+        {/* Your progress: summary card + progress ring */}
+        <View style={styles.progressHead}>
+          <Text style={styles.progressTitle}>Your progress task</Text>
+          {myGroup ? (
+            <View style={styles.progressGroupPill}>
+              <View style={[styles.heroGroupDot, { backgroundColor: myGroup.color || colors.primary }]} />
+              <Text style={styles.progressGroupText} numberOfLines={1}>
+                {myGroup.name}
+                {myGroup.shift_start && myGroup.shift_end
+                  ? ` \u2022 ${myGroup.shift_start.slice(0, 5)}-${myGroup.shift_end.slice(0, 5)}`
+                  : ''}
               </Text>
             </View>
-            {myGroup ? (
-              <View style={styles.heroGroupPill}>
-                <View style={[styles.heroGroupDot, { backgroundColor: myGroup.color || colors.primary }]} />
-                <Text style={styles.heroGroupText} numberOfLines={1}>{myGroup.name}</Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={styles.heroTrack}>
-            <View style={[styles.heroFill, { width: `${donePct}%` }]} />
-          </View>
-          <View style={styles.heroBottom}>
-            <Text style={styles.heroMeta}>{donePct}%{taskCounts.submitted > 0 ? `  \u2022  ${taskCounts.submitted} sent` : ''}</Text>
-            {myGroup?.shift_start && myGroup?.shift_end ? (
-              <Text style={styles.heroMeta}>
-                {myGroup.shift_start.slice(0, 5)} - {myGroup.shift_end.slice(0, 5)}
-              </Text>
-            ) : null}
-          </View>
-        </View>
-
-        <View style={styles.monthRow}>
-          <TouchableOpacity
-            style={styles.monthPill}
-            onPress={() => setCalendarVisible(true)}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel={`Pick a date, ${monthLabel}`}
-          >
-            <Ionicons name="calendar-outline" size={18} color="#142D4E" />
-            <Text style={styles.monthText}>{monthLabel}</Text>
-            <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
-          </TouchableOpacity>
-          {currentDateStr !== todayStr ? (
-            <TouchableOpacity onPress={() => setCurrentDateStr(todayStr)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Text style={styles.monthTodayLink}>Today</Text>
-            </TouchableOpacity>
           ) : null}
         </View>
+        <View style={styles.progressRow}>
+          <View style={[styles.progressCard, styles.progressCardList]}>
+            <View style={styles.progressCardTop}>
+              <Text style={styles.progressCaption}>Tasks today</Text>
+              <Text style={styles.progressCount}>{taskCounts.total}</Text>
+            </View>
+            {pendingPreview.length === 0 ? (
+              <Text style={styles.progressEmpty}>
+                {taskCounts.total === 0 ? 'No tasks for this day.' : 'All tasks are checked.'}
+              </Text>
+            ) : (
+              <>
+                {pendingPreview.slice(0, 4).map((t) => (
+                  <Text key={`${t.rule_id}__${t.due_date}`} style={styles.progressItem} numberOfLines={1}>
+                    {'\u2022'} {t.equipment?.name || 'Task'}
+                  </Text>
+                ))}
+                {pendingPreview.length > 4 ? (
+                  <Text style={styles.progressMore}>+{pendingPreview.length - 4} more</Text>
+                ) : null}
+              </>
+            )}
+          </View>
+          <View style={[styles.progressCard, styles.progressCardRing]}>
+            <RingProgress percent={donePct} size={96} thickness={11} color="#047857" track="#D1FAE5" />
+            <Text style={styles.ringTitle}>My Progress Task</Text>
+            <Text style={styles.ringSub}>
+              {doneCount} out of {taskCounts.total} task{taskCounts.total === 1 ? '' : 's'} done
+            </Text>
+          </View>
+        </View>
 
-        <MiniCalendarModal
-          visible={calendarVisible}
-          value={currentDateStr}
-          onSelect={(d) => setCurrentDateStr(d)}
-          onClose={() => setCalendarVisible(false)}
-        />
+        {/* Progress + actions: one aligned row */}
+        <View style={styles.progressActionRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sectionTitle}>List task</Text>
+          </View>
+          {statusFilteredTasks.length > 0 && (
+            <TouchableOpacity
+              style={[styles.selectModeBtn, selectMode && styles.selectModeBtnOn]}
+              onPress={() => {
+                if (!selectMode) {
+                  const open = {};
+                  allGroupedEntries.forEach(([name]) => {
+                    open[name] = true;
+                  });
+                  setExpandedGroups((prev) => ({ ...prev, ...open }));
+                }
+                setSelectMode((prev) => !prev);
+                setSelectedTaskKeys(new Set());
+              }}
+              activeOpacity={0.8}
+              {...a11yRole('button')}
+            >
+              <Ionicons
+                name={selectMode ? 'close' : 'checkbox-outline'}
+                size={16}
+                color={selectMode ? colors.white : colors.textPrimary}
+              />
+              <Text style={[styles.selectModeBtnText, selectMode && { color: colors.white }]}>
+                {selectMode ? 'Cancel' : 'Select'}
+              </Text>
+            </TouchableOpacity>
+          )}
+          <FilterButton
+            sections={filterSections}
+            value={filterValue}
+            onChange={handleFilterChange}
+            resultCount={statusFilteredTasks.length}
+            showChips={false}
+            compact
+          />
+        </View>
 
         {/* This Week (Mon-Sun compact strip) */}
         <View style={styles.weekStripContainer}>
-          <View style={styles.weekStrip}>
+          <Animated.View
+            style={
+              weekH == null
+                ? null
+                : {
+                    height: weekAnim.interpolate({ inputRange: [0, 1], outputRange: [weekH, 0] }),
+                    opacity: weekAnim.interpolate({ inputRange: [0, 0.6, 1], outputRange: [1, 0, 0] }),
+                    overflow: 'hidden',
+                  }
+            }
+            pointerEvents={calendarOpen ? 'none' : 'auto'}
+          >
+          <View
+            style={styles.weekStrip}
+            onLayout={(e) => {
+              if (weekH == null && !calendarOpen) setWeekH(e.nativeEvent.layout.height);
+            }}
+          >
             {weekInfo.days.map((day) => {
               const isSelected = day.date === currentDateStr;
               return (
@@ -903,7 +893,28 @@ export default function TodayScreen({ navigation, route }) {
                 </TouchableOpacity>
               );
             })}
+            <TouchableOpacity
+              style={[styles.calToggle, calendarOpen && styles.calToggleOn]}
+              onPress={() => setCalendarOpen((v) => !v)}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={calendarOpen ? 'Hide full calendar' : 'Show full calendar'}
+              accessibilityState={{ expanded: calendarOpen }}
+            >
+              <Ionicons
+                name={calendarOpen ? 'chevron-up' : 'calendar-outline'}
+                size={18}
+                color={calendarOpen ? '#FFFFFF' : '#142D4E'}
+              />
+            </TouchableOpacity>
           </View>
+          </Animated.View>
+          <MonthDropCalendar
+            expanded={calendarOpen}
+            value={currentDateStr}
+            onSelect={(d) => setCurrentDateStr(d)}
+            onClose={() => setCalendarOpen(false)}
+          />
         </View>
 
         {!myGroup ? (
@@ -913,40 +924,12 @@ export default function TodayScreen({ navigation, route }) {
           </View>
         ) : null}
 
-        {/* Progress + actions: one aligned row */}
-        <View style={styles.progressActionRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.sectionTitle}>All Tasks</Text>
+        {reportStatusByDate[currentDateStr] === 'submitted' || reportStatusByDate[currentDateStr] === 'reviewed' ? (
+          <View style={styles.lockNote}>
+            <Ionicons name="lock-closed-outline" size={14} color={colors.textSecondary} />
+            <Text style={styles.lockNoteText}>The report for this date is already submitted, so its tasks are locked.</Text>
           </View>
-          {statusFilteredTasks.length > 0 && (
-            <TouchableOpacity
-              style={[styles.selectModeBtn, selectMode && styles.selectModeBtnOn]}
-              onPress={() => {
-                setSelectMode((prev) => !prev);
-                setSelectedTaskKeys(new Set());
-              }}
-              activeOpacity={0.8}
-              {...a11yRole('button')}
-            >
-              <Ionicons
-                name={selectMode ? 'close' : 'checkbox-outline'}
-                size={16}
-                color={selectMode ? colors.white : colors.textPrimary}
-              />
-              <Text style={[styles.selectModeBtnText, selectMode && { color: colors.white }]}>
-                {selectMode ? 'Cancel' : 'Select'}
-              </Text>
-            </TouchableOpacity>
-          )}
-          <FilterButton
-            sections={filterSections}
-            value={filterValue}
-            onChange={handleFilterChange}
-            resultCount={statusFilteredTasks.length}
-            showChips={false}
-            compact
-          />
-        </View>
+        ) : null}
 
         {workerStatusFilter !== 'all' || selection.categoryId ? (
           <View style={styles.activeFilterRow}>
@@ -1071,7 +1054,8 @@ export default function TodayScreen({ navigation, route }) {
               />
             ) : (
               <>
-                {paginatedGroupEntries.map(([groupName, tasksInGroup]) => {
+                <View style={styles.listPanel}>
+                {paginatedGroupEntries.map(([groupName, tasksInGroup], groupIdx) => {
                   const pendingInGroup = tasksInGroup.filter((t) => {
                     const st = getTaskState(t.due_date, t.log, todayStr);
                     return st === 'pending' || st === 'overdue' || st === 'returned';
@@ -1095,23 +1079,19 @@ export default function TodayScreen({ navigation, route }) {
                         {...a11yRole('button')}
                       >
                         <Ionicons
-                          name="hardware-chip-outline"
-                          size={18}
-                          color={colors.primary}
-                          style={{ marginRight: 6 }}
+                          name={isExpanded ? 'caret-down' : 'caret-forward'}
+                          size={14}
+                          color={colors.dark}
+                          style={{ marginRight: 8 }}
                         />
                         <Text style={styles.groupHeaderTitle} numberOfLines={1} ellipsizeMode="tail">
                           {groupName}
                         </Text>
-                        <Text style={styles.groupHeaderProgressShort}>
-                          {completedInGroup.length}/{tasksInGroup.length}
-                        </Text>
-                        <Ionicons
-                          name={isExpanded ? 'chevron-down' : 'chevron-forward'}
-                          size={16}
-                          color={colors.textSecondary}
-                          style={{ marginLeft: 6 }}
-                        />
+                        <View style={styles.groupCountPill}>
+                          <Text style={styles.groupHeaderProgressShort}>
+                            {completedInGroup.length}/{tasksInGroup.length}
+                          </Text>
+                        </View>
                         {pendingInGroup.length > 0 && (
                           <TouchableOpacity
                             style={styles.markAllBtn}
@@ -1119,7 +1099,7 @@ export default function TodayScreen({ navigation, route }) {
                               runAction({
                                 confirm: {
                                   title: 'Mark All Completed?',
-                                  message: `Mark all ${pendingInGroup.length} pending task${pendingInGroup.length === 1 ? '' : 's'} in "${groupName}" as completed?`,
+                                  message: `Check all ${pendingInGroup.length} pending task${pendingInGroup.length === 1 ? '' : 's'} in "${groupName}" as completed? They are only checked for now. Nothing is submitted until you press Submit in Review Daily Group Report.`,
                                   confirmText: 'Mark All',
                                   cancelText: 'Cancel',
                                   tone: 'default',
@@ -1127,7 +1107,7 @@ export default function TodayScreen({ navigation, route }) {
                                 },
                                 loading: 'Marking tasks...',
                                 action: () => handleBulkMarkCompleted(pendingInGroup),
-                                success: `${pendingInGroup.length} task${pendingInGroup.length === 1 ? '' : 's'} marked as completed.`,
+                                success: 'Checked as completed. Submit from Review Daily Group Report.',
                               });
                             }}
                             activeOpacity={0.8}
@@ -1141,36 +1121,29 @@ export default function TodayScreen({ navigation, route }) {
                       </TouchableOpacity>
 
                       {/* Task cards (collapsible) */}
-                      {isExpanded && tasksInGroup.map((task) => {
+                      {isExpanded ? <View style={styles.groupRows}>{tasksInGroup.map((task) => {
                         const taskKey = `${task.rule_id}__${task.due_date}`;
                         const isSelected = selectedTaskKeys.has(taskKey);
                         return (
                           <View key={task.id} style={styles.taskCardWrapper}>
-                            {selectMode && (
-                              <TouchableOpacity
-                                style={[styles.checkboxOuter, isSelected && styles.checkboxOuterSelected]}
-                                onPress={() => toggleTaskSelected(taskKey)}
-                                activeOpacity={0.7}
-                                {...a11yRole('button')}
-                              >
-                                {isSelected && (
-                                  <Ionicons name="checkmark" size={14} color={colors.white} />
-                                )}
-                              </TouchableOpacity>
-                            )}
                             <View style={{ flex: 1 }}>
                               <TaskCard
                                 task={task}
                                 onToggleComplete={handleToggleComplete}
+                                selectMode={selectMode}
+                                selected={isSelected}
+                                selectLocked={isTaskLocked(task)}
+                                onToggleSelect={() => toggleTaskSelected(taskKey)}
                         openIssueCount={issueCountByTask[`${task.rule_id}|${task.due_date}`] || 0}
                                 onOpen={handleOpenTask}
                                 currentUserId={user?.id}
                                 profileMap={profileMap}
+                                tint={GROUP_TINTS[(groupIdx + (page - 1) * PAGE_SIZE) % GROUP_TINTS.length]}
                               />
                             </View>
                           </View>
                         );
-                      })}
+                      })}</View> : null}
                     </View>
                   );
                 })}
@@ -1186,116 +1159,158 @@ export default function TodayScreen({ navigation, route }) {
                     />
                   </View>
                 )}
+                </View>
               </>
             )}
           </>
         )}
       </ScrollView>
 
-      {/* Sticky submit: the single next step once tasks are recorded */}
-      {!selectMode && (
-        <View style={styles.submitBar}>
-          {reportStatusByDate[currentDateStr] === 'submitted' || reportStatusByDate[currentDateStr] === 'reviewed' ? (
-            <Text style={{ fontSize: 12, color: colors.textSecondary, textAlign: 'center', marginBottom: 8 }}>
-              The report for this date is already submitted, so its tasks are locked.
-            </Text>
-          ) : null}
-          <TouchableOpacity
-            style={styles.submitBarBtn}
-            onPress={() => navigation.navigate('WorkerReviewReport', { reportDate: currentDateStr })}
-            activeOpacity={0.85}
-            {...a11yRole('button')}
-            accessibilityLabel="Review Daily Group Report"
-          >
-            <Ionicons name="clipboard-outline" size={18} color={colors.white} />
-            <Text style={styles.submitBarBtnText}>Review Daily Group Report</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Select mode bulk action bar */}
-      {selectMode && selectedTaskKeys.size > 0 && (
+      {/* Select mode bar: select all, then check them as completed (draft only, never submitted) */}
+      {selectMode && (
         <View style={styles.bulkActionBar}>
-          <Text style={styles.bulkActionText}>
-            {selectedTaskKeys.size} selected
+          <View style={styles.bulkTopRow}>
+            <TouchableOpacity
+              onPress={() => {
+                const selectable = statusFilteredTasks.filter((t) => !isTaskLocked(t));
+                const allOn = selectable.length > 0 && selectable.every((t) => selectedTaskKeys.has(`${t.rule_id}__${t.due_date}`));
+                setSelectedTaskKeys(
+                  allOn ? new Set() : new Set(selectable.map((t) => `${t.rule_id}__${t.due_date}`))
+                );
+              }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              {...a11yRole('button')}
+            >
+              <Text style={styles.bulkSelectAll}>Select all</Text>
+            </TouchableOpacity>
+            <Text style={styles.bulkActionText}>{selectedTaskKeys.size} selected</Text>
+          </View>
+          <Text style={styles.bulkHint}>
+            Selecting only checks tasks as completed. Submit from Review Daily Group Report.
           </Text>
-          <TouchableOpacity
-            style={styles.bulkMarkBtn}
-            onPress={() => {
-              const tasksToMark = statusFilteredTasks.filter((t) => {
-                const taskKey = `${t.rule_id}__${t.due_date}`;
-                return selectedTaskKeys.has(taskKey);
-              });
-              runAction({
-                confirm: {
-                  title: 'Mark Selected Completed?',
-                  message: `Mark ${tasksToMark.length} selected task${tasksToMark.length === 1 ? '' : 's'} as completed?`,
-                  confirmText: 'Mark Completed',
-                  cancelText: 'Cancel',
-                  tone: 'default',
-                  icon: 'checkmark-done-outline',
-                },
-                loading: 'Marking tasks...',
-                action: async () => {
-                  await handleBulkMarkCompleted(tasksToMark);
-                  setSelectMode(false);
-                  setSelectedTaskKeys(new Set());
-                },
-                success: `${tasksToMark.length} task${tasksToMark.length === 1 ? '' : 's'} marked as completed.`,
-              });
-            }}
-            activeOpacity={0.85}
-            {...a11yRole('button')}
-          >
-            <Ionicons name="checkmark-done-outline" size={16} color={colors.white} />
-            <Text style={styles.bulkMarkBtnText}>
-              Mark {selectedTaskKeys.size} completed
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.bulkCancelBtn}
-            onPress={() => {
-              setSelectMode(false);
-              setSelectedTaskKeys(new Set());
-            }}
-            activeOpacity={0.8}
-            {...a11yRole('button')}
-          >
-            <Text style={styles.bulkCancelBtnText}>Cancel</Text>
-          </TouchableOpacity>
+          <View style={styles.bulkBtnRow}>
+            <TouchableOpacity
+              style={[styles.bulkMarkBtn, selectedTaskKeys.size === 0 && { opacity: 0.4 }]}
+              disabled={selectedTaskKeys.size === 0}
+              onPress={() => {
+                const tasksToMark = statusFilteredTasks.filter((t) =>
+                  selectedTaskKeys.has(`${t.rule_id}__${t.due_date}`)
+                );
+                runAction({
+                  confirm: {
+                    title: 'Mark Selected Completed?',
+                    message: `Check ${tasksToMark.length} selected task${tasksToMark.length === 1 ? '' : 's'} as completed? They will appear in Review Daily Group Report. Nothing is submitted yet.`,
+                    confirmText: 'Mark Completed',
+                    cancelText: 'Cancel',
+                    tone: 'default',
+                    icon: 'checkmark-done-outline',
+                  },
+                  loading: 'Marking tasks...',
+                  action: async () => {
+                    await handleBulkMarkCompleted(tasksToMark);
+                    setSelectMode(false);
+                    setSelectedTaskKeys(new Set());
+                  },
+                  success: 'Checked as completed. Submit from Review Daily Group Report.',
+                });
+              }}
+              activeOpacity={0.85}
+              {...a11yRole('button')}
+            >
+              <Ionicons name="checkmark-done-outline" size={16} color={colors.white} />
+              <Text style={styles.bulkMarkBtnText}>Mark {selectedTaskKeys.size} completed</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.bulkCancelBtn}
+              onPress={() => {
+                setSelectMode(false);
+                setSelectedTaskKeys(new Set());
+              }}
+              activeOpacity={0.8}
+              {...a11yRole('button')}
+            >
+              <Text style={styles.bulkCancelBtnText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       )}
 
-      {/* Sticky Daily Report Summary Card */}
-      {myGroupId && !selectMode ? (
-        <View style={styles.stickyReportBar}>
-          <View style={styles.stickyReportInfo}>
-            <Text style={styles.stickyReportTitle}>
-              Daily report for {currentDateStr}
-            </Text>
-            <Text style={styles.stickyReportSub}>
-              {taskCounts.completed + taskCounts.submitted + taskCounts.done + taskCounts.issue} completed, {taskCounts.pending} pending, {taskCounts.issue} issue
-            </Text>
-          </View>
-          <TouchableOpacity
-            style={styles.stickyReportBtn}
-            onPress={() => {
-              if (navigation?.navigate) {
-                navigation.navigate('WorkerReviewReport', { reportDate: currentDateStr });
-              }
-            }}
-            activeOpacity={0.85}
-            {...a11yRole('button')}
-          >
-            <Text style={styles.stickyReportBtnText}>Review Daily Group Report</Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  progressHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 },
+  progressTitle: { fontSize: 17, fontWeight: '800', color: colors.dark },
+  progressGroupPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    maxWidth: '62%',
+  },
+  progressGroupText: { color: colors.dark, fontSize: 12, fontWeight: '700' },
+  progressRow: { flexDirection: 'row', gap: 10, marginBottom: 18 },
+  progressCard: { borderRadius: 20, padding: 14 },
+  progressCardList: { flex: 1.15, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#DBEAFE', minHeight: 170 },
+  progressCardRing: { flex: 1, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#D1FAE5', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  progressCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  progressIconBox: { width: 36, height: 36, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.8)', alignItems: 'center', justifyContent: 'center' },
+  progressCaption: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
+  progressCount: { fontSize: 24, fontWeight: '800', color: colors.dark },
+  progressItem: { fontSize: 13, fontWeight: '600', color: colors.dark, marginBottom: 6 },
+  progressMore: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
+  progressEmpty: { fontSize: 13, color: colors.textSecondary },
+  ringTitle: { fontSize: 14, fontWeight: '800', color: colors.dark, marginTop: 4 },
+  ringSub: { fontSize: 12, color: colors.textSecondary, textAlign: 'center' },
+  listPanel: {
+    paddingTop: 2,
+    paddingBottom: 6,
+  },
+  calToggle: {
+    width: 36,
+    alignSelf: 'center',
+    height: 36,
+    marginLeft: 4,
+    borderRadius: 12,
+    backgroundColor: '#EEF3F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calToggleOn: { backgroundColor: '#142D4E' },
+  groupRows: { paddingLeft: 6, paddingBottom: 6 },
+  groupCountPill: {
+    backgroundColor: '#F1F4F8',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: '#E9EEF4',
+    borderRadius: 999,
+    padding: 4,
+    marginBottom: 12,
+  },
+  segmentBtn: { flex: 1, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  segmentBtnOn: { backgroundColor: '#142D4E' },
+  segmentText: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
+  segmentTextOn: { color: '#FFFFFF' },
+  lockNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EEF3F9',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  lockNoteText: { flex: 1, fontSize: 12, color: colors.textSecondary },
   greetBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1599,7 +1614,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   weekStripContainer: {
-    marginBottom: 18,
+    marginBottom: 14,
+    backgroundColor: colors.white,
+    borderRadius: 22,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
   },
   stripLabel: {
     fontSize: 11,
@@ -1611,49 +1631,54 @@ const styles = StyleSheet.create({
   weekStrip: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 2,
   },
   dayPill: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 10,
-    borderRadius: 14,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    minHeight: 64,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: 'transparent',
+    minHeight: 68,
     justifyContent: 'center',
   },
   dayPillToday: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primaryVeryLight,
+    backgroundColor: 'transparent',
   },
   dayPillSelected: {
-    backgroundColor: '#142D4E',
-    borderColor: '#142D4E',
+    backgroundColor: 'transparent',
   },
   dayShort: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.textSecondary,
-    marginBottom: 2,
+    marginBottom: 6,
   },
   dayShortSelected: {
-    color: colors.white,
+    color: colors.dark,
+    fontWeight: '800',
   },
   dayNum: {
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '700',
     color: colors.dark,
+    width: 34,
+    height: 34,
+    lineHeight: 34,
+    textAlign: 'center',
+    borderRadius: 17,
+    overflow: 'hidden',
+    backgroundColor: '#F1F4F8',
   },
   dayNumSelected: {
     color: colors.white,
+    backgroundColor: '#142D4E',
   },
   todayDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.primary,
+    backgroundColor: '#2563A6',
     marginTop: 4,
   },
   overdueSection: {
@@ -1697,23 +1722,19 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   groupContainer: {
-    marginBottom: 16,
+    marginBottom: 6,
   },
   groupHeaderBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.white,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 56,
-    borderRadius: 16,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
+    paddingHorizontal: 4,
+    paddingVertical: 10,
+    minHeight: 44,
   },
   groupHeaderTitle: {
-    fontSize: 14,
-    fontWeight: '700',
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '800',
     color: colors.dark,
   },
   groupHeaderSub: {
@@ -1731,18 +1752,16 @@ const styles = StyleSheet.create({
   markAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primaryVeryLight,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    backgroundColor: '#EEF3F9',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     marginLeft: 8,
   },
   markAllBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.primary,
+    color: '#142D4E',
     marginLeft: 3,
   },
   selectModeBtn: {
@@ -1810,20 +1829,22 @@ const styles = StyleSheet.create({
   },
   bulkActionBar: {
     backgroundColor: colors.dark,
-    paddingTop: 10,
-    paddingBottom: 10,
-    paddingLeft: 16,
-    paddingRight: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
+    paddingTop: 12,
+    paddingBottom: 14,
+    paddingHorizontal: 16,
   },
   bulkActionText: {
     fontSize: 13,
     fontWeight: '700',
     color: colors.white,
-    flex: 1,
   },
+  bulkTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bulkSelectAll: { fontSize: 13, fontWeight: '800', color: '#93C5FD' },
+  bulkHint: { fontSize: 11, color: '#94A3B8', marginTop: 4, marginBottom: 10 },
+  bulkBtnRow: { flexDirection: 'row', alignItems: 'center' },
   bulkMarkBtn: {
+    flex: 1,
+    justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.primary,
@@ -1905,8 +1926,7 @@ const styles = StyleSheet.create({
   groupHeaderProgressShort: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.primary,
-    marginLeft: 6,
+    color: colors.textSecondary,
   },
   filterChipRow: {
     flexDirection: 'row',

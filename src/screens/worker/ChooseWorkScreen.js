@@ -7,11 +7,8 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  Platform,
-  StatusBar as RNStatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import {
   fetchCategories,
@@ -30,17 +27,12 @@ import {
 } from '../../utils/schedule';
 import FrequencyBadge from '../../components/FrequencyBadge';
 import FilterButton from '../../components/FilterButton';
+import WorkerHeader from '../../components/WorkerHeader';
 import Pagination from '../../components/Pagination';
 import { colors } from '../../theme';
 
 export default function ChooseWorkScreen({ navigation, route }) {
   const { user } = useAuth();
-  const insets = useSafeAreaInsets();
-  const topInset = Math.max(
-    insets?.top || 0,
-    Platform.OS === 'android' ? (RNStatusBar.currentHeight || 0) : 0
-  );
-
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
   const [selectedArea, setSelectedArea] = useState('All');
@@ -243,15 +235,7 @@ export default function ChooseWorkScreen({ navigation, route }) {
 
   return (
     <View style={styles.screen}>
-      {/* Slim Header */}
-      <View style={[styles.topBar, { paddingTop: topInset + 6, height: topInset + 52 }]}>
-        <View style={styles.topBarLeft}>
-          <View style={styles.sunLogo}>
-            <Ionicons name="sunny" size={16} color={colors.white} />
-          </View>
-          <Text style={styles.topBarTitle}>My System</Text>
-        </View>
-      </View>
+      <WorkerHeader title="My System" />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.sectionHeader}>SELECT YOUR SYSTEM</Text>

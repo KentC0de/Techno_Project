@@ -7,31 +7,22 @@ import {
   ScrollView,
   TextInput,
   ActivityIndicator,
-  Platform,
-  StatusBar as RNStatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isConfigured } from '../../lib/supabase';
 import { useWorkerGroups } from '../../hooks/useWorkerGroups';
-import { useConnectionStatus } from '../../context/ConnectionStatusContext';
 import { useNotificationsContext } from '../../context/NotificationsProvider';
+import WorkerHeader from '../../components/WorkerHeader';
 import WorkerNotificationsModal from '../../components/WorkerNotificationsModal';
 import { useAction } from '../../hooks/useAction';
 import { a11yRole } from '../../utils/a11y';
+import { describeActivity, activityDayLabel, activityTimeLabel } from '../../utils/activityLabels';
 import { colors } from '../../theme';
 
 export default function ProfileScreen({ navigation }) {
-  const insets = useSafeAreaInsets();
-  const topInset = Math.max(
-    insets?.top || 0,
-    Platform.OS === 'android' ? (RNStatusBar.currentHeight || 0) : 0
-  );
-
   const { user, signOut, refreshUser } = useAuth();
   const runAction = useAction();
-  const { status: connStatus } = useConnectionStatus();
   const { unreadCount: workerUnreadNotifs } = useNotificationsContext();
   const [notifModalVisible, setNotifModalVisible] = useState(false);
 
@@ -54,6 +45,7 @@ export default function ProfileScreen({ navigation }) {
   // Activity Sheet
   const [showActivitySheet, setShowActivitySheet] = useState(false);
   const [userLogs, setUserLogs] = useState([]);
+  const [activityShown, setActivityShown] = useState(8);
   const [loadingLogs, setLoadingLogs] = useState(false);
 
   useEffect(() => {
@@ -175,39 +167,9 @@ export default function ProfileScreen({ navigation }) {
     return name.slice(0, 2).toUpperCase();
   };
 
-  const getStatusColor = () => {
-    if (connStatus === 'connected') return '#10B981';
-    if (connStatus === 'checking') return '#F59E0B';
-    return '#EF4444';
-  };
-
   return (
     <View style={styles.screen}>
-      {/* Top Bar: left = Screen title "Profile", right = Bell + connection dot */}
-      <View style={[styles.topBar, { paddingTop: topInset + 6, height: topInset + 50 }]}>
-        <Text style={styles.topBarTitle}>Profile</Text>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <View style={[styles.statusDot, { backgroundColor: getStatusColor() }]} />
-
-          <TouchableOpacity
-            style={styles.bellTouch}
-            onPress={() => setNotifModalVisible(true)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Notifications"
-          >
-            <Ionicons name="notifications-outline" size={20} color={colors.white} />
-            {workerUnreadNotifs > 0 && (
-              <View style={styles.bellBadge}>
-                <Text style={styles.bellBadgeText}>
-                  {workerUnreadNotifs > 99 ? '99+' : workerUnreadNotifs}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
+      <WorkerHeader title="Profile" />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Avatar + Name card */}
@@ -365,15 +327,40 @@ export default function ProfileScreen({ navigation }) {
               ) : userLogs.length === 0 ? (
                 <Text style={styles.emptyText}>No recent activity</Text>
               ) : (
-                userLogs.slice(0, 10).map((log) => (
-                  <View key={log.id} style={styles.activityRow}>
-                    <View style={styles.activityDot} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.activityAction} numberOfLines={1}>{log.action}</Text>
-                      <Text style={styles.activityTime}>{new Date(log.created_at).toLocaleDateString()}</Text>
-                    </View>
-                  </View>
-                ))
+                <>
+                  {userLogs.slice(0, activityShown).map((log, i, arr) => {
+                    const info = describeActivity(log);
+                    const day = activityDayLabel(log.created_at);
+                    const showDay = i === 0 || day !== activityDayLabel(arr[i - 1].created_at);
+                    return (
+                      <View key={log.id}>
+                        {showDay ? <Text style={styles.activityDay}>{day}</Text> : null}
+                        <View style={styles.activityRow}>
+                          <View style={[styles.activityIcon, { backgroundColor: info.bg }]}>
+                            <Ionicons name={info.icon} size={16} color={info.fg} />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.activityAction} numberOfLines={1}>{info.title}</Text>
+                            {info.detail ? (
+                              <Text style={styles.activityDetail} numberOfLines={2}>{info.detail}</Text>
+                            ) : null}
+                          </View>
+                          <Text style={styles.activityTime}>{activityTimeLabel(log.created_at)}</Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                  {userLogs.length > activityShown ? (
+                    <TouchableOpacity
+                      style={styles.activityMore}
+                      onPress={() => setActivityShown((n) => n + 8)}
+                      activeOpacity={0.7}
+                      {...a11yRole('button')}
+                    >
+                      <Text style={styles.activityMoreText}>Show more</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </>
               )}
             </View>
           )}
@@ -394,7 +381,7 @@ export default function ProfileScreen({ navigation }) {
         <Text style={styles.versionText}>Kirahon • v1.0</Text>
       </ScrollView>
 
-      {/* Notifications Modal */}
+      {/* Notifications Modal (opened from the Notifications row) */}
       <WorkerNotificationsModal
         visible={notifModalVisible}
         onClose={() => setNotifModalVisible(false)}
@@ -601,8 +588,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   activityBox: {
-    padding: 12,
-    backgroundColor: '#F5F7FA',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#F8FAFC',
     borderBottomWidth: 1,
     borderBottomColor: colors.borderLight,
   },
@@ -615,8 +603,20 @@ const styles = StyleSheet.create({
   activityRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
+    gap: 10,
+    backgroundColor: colors.white,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    marginBottom: 6,
   },
+  activityDay: { fontSize: 12, fontWeight: '800', color: colors.textSecondary, marginTop: 6, marginBottom: 6 },
+  activityIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  activityDetail: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  activityMore: { alignItems: 'center', paddingVertical: 8 },
+  activityMoreText: { fontSize: 13, fontWeight: '700', color: colors.primary },
   activityDot: {
     width: 6,
     height: 6,
@@ -625,7 +625,8 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   activityAction: {
-    fontSize: 13,
+    fontSize: 14,
+    fontWeight: '700',
     color: colors.textPrimary,
   },
   activityTime: {

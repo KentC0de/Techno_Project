@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,6 @@ import {
   Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { useWorkerGroups } from '../../hooks/useWorkerGroups';
@@ -29,6 +28,7 @@ import { getTaskState, applyReportStatus } from '../../utils/taskStatus';
 import TaskStatusChip from '../../components/TaskStatusChip';
 import WorkerGroupBadge from '../../components/WorkerGroupBadge';
 import FilterButton from '../../components/FilterButton';
+import WorkerHeader from '../../components/WorkerHeader';
 import IssueStatusChip from '../../components/IssueStatusChip';
 import Pagination from '../../components/Pagination';
 import MiniCalendarModal from '../../components/MiniCalendarModal';
@@ -119,7 +119,6 @@ function getReportStatusMeta(status) {
 
 export default function WorkerReportScreen({ route, navigation }) {
   const { user } = useAuth();
-  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const runAction = useAction();
   const toast = useToast();
@@ -142,6 +141,14 @@ export default function WorkerReportScreen({ route, navigation }) {
   const HISTORY_PAGE_SIZE = 5;
   const [historyStatus, setHistoryStatus] = useState('all');
   const [historyPage, setHistoryPage] = useState(1);
+
+  // Report body: one list at a time, picked with the summary cards (paged)
+  const LIST_PAGE_SIZE = 8;
+  const [reportTab, setReportTab] = useState('pending'); // all | completed | pending | issues
+  const [listPage, setListPage] = useState(1);
+  useEffect(() => {
+    setListPage(1);
+  }, [reportTab, selectedDate]);
 
   // Last 14 days for date selector and "Not yet reported"
   const last14Days = useMemo(() => {
@@ -378,7 +385,8 @@ export default function WorkerReportScreen({ route, navigation }) {
 
   if (!myGroupId) {
     return (
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.screen}>
+      <WorkerHeader title="Daily Report" />
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Daily Report</Text>
         </View>
@@ -394,7 +402,8 @@ export default function WorkerReportScreen({ route, navigation }) {
   }
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <View style={styles.screen}>
+      <WorkerHeader title="Daily Report" />
       <View style={styles.header}>
         <View style={styles.headerTop}>
           <View style={styles.headerLeft}>
@@ -489,24 +498,30 @@ export default function WorkerReportScreen({ route, navigation }) {
           </View>
         ) : null}
 
-        {/* KPI Row */}
+        {/* Summary cards: tap one to show that list */}
         <View style={styles.kpiRow}>
-          <View style={styles.kpiCard}>
-            <Text style={styles.kpiVal}>{kpi.assigned}</Text>
-            <Text style={styles.kpiLabel}>Assigned</Text>
-          </View>
-          <View style={styles.kpiCard}>
-            <Text style={[styles.kpiVal, { color: colors.primaryDark }]}>{kpi.completed}</Text>
-            <Text style={styles.kpiLabel}>Completed</Text>
-          </View>
-          <View style={styles.kpiCard}>
-            <Text style={styles.kpiVal}>{kpi.pending}</Text>
-            <Text style={styles.kpiLabel}>Pending</Text>
-          </View>
-          <View style={styles.kpiCard}>
-            <Text style={[styles.kpiVal, { color: '#B45309' }]}>{kpi.issues}</Text>
-            <Text style={styles.kpiLabel}>Issues</Text>
-          </View>
+          {[
+            { key: 'all', label: 'Assigned', val: kpi.assigned, tint: '#EFF6FF', color: '#1D4ED8' },
+            { key: 'completed', label: 'Completed', val: kpi.completed, tint: '#ECFDF5', color: '#047857' },
+            { key: 'pending', label: 'Pending', val: kpi.pending, tint: '#FFFBEB', color: '#B45309' },
+            { key: 'issues', label: 'Issues', val: kpi.issues, tint: '#FEF2F2', color: '#B91C1C' },
+          ].map((c) => {
+            const on = reportTab === c.key;
+            return (
+              <TouchableOpacity
+                key={c.key}
+                style={[styles.kpiCard, { backgroundColor: c.tint }, on && styles.kpiCardOn]}
+                onPress={() => setReportTab(c.key)}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`${c.label}: ${c.val}`}
+              >
+                <Text style={[styles.kpiVal, { color: c.color }]}>{c.val}</Text>
+                <Text style={styles.kpiLabel}>{c.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         {/* Submit / Resubmit CTA */}
@@ -531,53 +546,79 @@ export default function WorkerReportScreen({ route, navigation }) {
             <Text style={styles.emptySub}>No tasks found for {formatDisplayDate(selectedDate)}.</Text>
           </View>
         ) : (
-          <>
-            <Text style={styles.sectionTitle}>Completed tasks ({completedTasks.length})</Text>
-            {completedTasks.length === 0 ? (
-              <Text style={styles.taskNotDone}>No tasks ticked yet.</Text>
-            ) : (
-              completedTasks.map(renderTaskRow)
-            )}
-
-            <Text style={[styles.sectionTitle, { marginTop: 14 }]}>
-              Not completed tasks ({notCompletedTasks.length})
-            </Text>
-            {notCompletedTasks.length === 0 ? (
-              <Text style={styles.taskNotDone}>Every task is completed.</Text>
-            ) : (
-              notCompletedTasks.map(renderTaskRow)
-            )}
-
-            <Text style={[styles.sectionTitle, { marginTop: 14 }]}>Issues reported ({dayIssues.length})</Text>
-            {dayIssues.length === 0 ? (
-              <Text style={styles.taskNotDone}>No issues reported for this day.</Text>
-            ) : (
-              dayIssues.map((i) => (
-                <View key={i.id} style={[styles.taskRowCard, { borderColor: '#F59E0B' }]}>
-                  <View style={styles.taskRowTop}>
-                    <Text style={styles.taskEquipName} numberOfLines={1}>
-                      {i.rule?.equipment?.name || 'Task'}
-                    </Text>
-                    <IssueStatusChip status={i.status} />
+          (() => {
+            const titles = {
+              all: 'All assigned tasks',
+              completed: 'Completed tasks',
+              pending: 'Not completed tasks',
+              issues: 'Issues reported',
+            };
+            const items =
+              reportTab === 'issues'
+                ? dayIssues
+                : reportTab === 'completed'
+                ? completedTasks
+                : reportTab === 'pending'
+                ? notCompletedTasks
+                : [...notCompletedTasks, ...completedTasks];
+            const pageItems = items.slice((listPage - 1) * LIST_PAGE_SIZE, listPage * LIST_PAGE_SIZE);
+            const emptyText =
+              reportTab === 'issues'
+                ? 'No issues reported for this day.'
+                : reportTab === 'completed'
+                ? 'No tasks ticked yet.'
+                : reportTab === 'pending'
+                ? 'Every task is completed.'
+                : 'No tasks.';
+            return (
+              <View style={styles.listCard}>
+                <View style={styles.listCardHead}>
+                  <Text style={styles.listCardTitle}>{titles[reportTab]}</Text>
+                  <View style={styles.listCountPill}>
+                    <Text style={styles.listCountText}>{items.length}</Text>
                   </View>
-                  <Text style={styles.taskNote}>{i.description}</Text>
-                  {i.remarks ? <Text style={styles.taskMeta}>Remarks: {i.remarks}</Text> : null}
-                  <Text style={styles.taskMeta}>
-                    {i.reporter?.full_name || 'Worker'}
-                    {i.reported_at ? ` \u2022 ${formatTime(i.reported_at)}` : ''}
-                  </Text>
-                  {Array.isArray(i.photo_paths) && i.photo_paths.length > 0 ? (
-                    <ReportTaskPhotoThumbs paths={i.photo_paths} onSelectPhoto={setActivePhotoUrl} />
-                  ) : null}
                 </View>
-              ))
-            )}
-          </>
+                {items.length === 0 ? (
+                  <Text style={styles.taskNotDone}>{emptyText}</Text>
+                ) : reportTab === 'issues' ? (
+                  pageItems.map((i) => (
+                    <View key={i.id} style={[styles.taskRowCard, { borderColor: '#F59E0B' }]}>
+                      <View style={styles.taskRowTop}>
+                        <Text style={styles.taskEquipName} numberOfLines={1}>
+                          {i.rule?.equipment?.name || 'Task'}
+                        </Text>
+                        <IssueStatusChip status={i.status} />
+                      </View>
+                      <Text style={styles.taskNote}>{i.description}</Text>
+                      {i.remarks ? <Text style={styles.taskMeta}>Remarks: {i.remarks}</Text> : null}
+                      <Text style={styles.taskMeta}>
+                        {i.reporter?.full_name || 'Worker'}
+                        {i.reported_at ? ` \u2022 ${formatTime(i.reported_at)}` : ''}
+                      </Text>
+                      {Array.isArray(i.photo_paths) && i.photo_paths.length > 0 ? (
+                        <ReportTaskPhotoThumbs paths={i.photo_paths} onSelectPhoto={setActivePhotoUrl} />
+                      ) : null}
+                    </View>
+                  ))
+                ) : (
+                  pageItems.map(renderTaskRow)
+                )}
+                {items.length > LIST_PAGE_SIZE ? (
+                  <Pagination
+                    currentPage={listPage}
+                    totalItems={items.length}
+                    pageSize={LIST_PAGE_SIZE}
+                    onPageChange={setListPage}
+                  />
+                ) : null}
+              </View>
+            );
+          })()
         )}
 
         {/* Not yet reported */}
         {notYetReportedDays.length > 0 && (
-          <View style={styles.sectionBlock}>
+          <View style={[styles.sectionBlock, styles.listCard]}>
             <Text style={styles.sectionTitle}>Not yet reported</Text>
             {notYetReportedDays.map((item) => (
               <View key={item.date} style={styles.unreportedRow}>
@@ -600,7 +641,7 @@ export default function WorkerReportScreen({ route, navigation }) {
         )}
 
         {/* Report history: this week only, with filter + pagination */}
-        <View style={styles.sectionBlock}>
+        <View style={[styles.sectionBlock, styles.listCard]}>
           <View style={[styles.sectionHeaderRow, { marginTop: 0 }]}>
             <Text style={styles.sectionTitle}>Report History</Text>
             <FilterButton
@@ -759,6 +800,19 @@ export default function WorkerReportScreen({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
+  kpiCardOn: { borderColor: '#142D4E' },
+  listCard: {
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    padding: 14,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  listCardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  listCardTitle: { fontSize: 16, fontWeight: '800', color: colors.dark },
+  listCountPill: { backgroundColor: '#EEF3F9', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  listCountText: { fontSize: 12, fontWeight: '800', color: '#142D4E' },
   dateControl: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dateArrow: {
     width: 38,
@@ -924,9 +978,9 @@ const styles = StyleSheet.create({
   kpiCard: {
     flex: 1,
     backgroundColor: colors.white,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: 'transparent',
     paddingTop: 10,
     paddingBottom: 10,
     alignItems: 'center',

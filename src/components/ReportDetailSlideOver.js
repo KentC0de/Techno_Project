@@ -155,6 +155,7 @@ export default function ReportDetailSlideOver({
     queryClient.invalidateQueries({ queryKey: ['taskLogs'] });
     queryClient.invalidateQueries({ queryKey: ['schedule_rules'] });
     queryClient.invalidateQueries({ queryKey: ['performance'] });
+    queryClient.invalidateQueries({ queryKey: ['sitemap_approved_tasks'] });
     queryClient.invalidateQueries({ queryKey: ['notifications'] });
     queryClient.invalidateQueries({ queryKey: ['activity_logs'] });
   };

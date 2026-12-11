@@ -29,7 +29,6 @@ export default function WorkerHeader({ title = '' }) {
   const fullName = (user?.full_name || '').trim();
   const firstName = fullName ? fullName.split(' ')[0] : (user?.email || '').split('@')[0] || 'Worker';
 
-  const subtitle = [firstName, myGroup?.name].filter(Boolean).join('  \u2022  ');
   const dotColor = connStatus === 'connected' ? '#10B981' : connStatus === 'checking' ? '#F59E0B' : '#EF4444';
 
   const handleStatusPress = () => {
@@ -53,12 +52,11 @@ export default function WorkerHeader({ title = '' }) {
 
   return (
     <View style={[styles.bar, { paddingTop: topInset + 10 }]}>
-      <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{firstName.slice(0, 1).toUpperCase()}</Text>
+      <View style={styles.brand}>
+        <Ionicons name="sunny" size={22} color="#FBBF24" />
       </View>
       <View style={styles.textWrap}>
         <Text style={styles.title} numberOfLines={1}>{title || 'Kirahon'}</Text>
-        <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text>
       </View>
       <TouchableOpacity
         onPress={handleStatusPress}
@@ -82,6 +80,16 @@ export default function WorkerHeader({ title = '' }) {
             <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
           </View>
         ) : null}
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.profileBtn}
+        onPress={() => navigation?.navigate?.('ProfileTab')}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel="Open profile"
+      >
+        <Text style={styles.avatarText}>{firstName.slice(0, 1).toUpperCase()}</Text>
       </TouchableOpacity>
 
       <WorkerNotificationsModal
@@ -110,13 +118,22 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     backgroundColor: NAVY,
   },
-  avatar: {
+  brand: {
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  profileBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
   },
   avatarText: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
   textWrap: { flex: 1, marginLeft: 12 },

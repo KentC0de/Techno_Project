@@ -194,6 +194,26 @@ export async function fetchCleaningRecords({ activity, cycle }) {
   return data || [];
 }
 
+// Every cleaning record (all cycles and rounds), read in pages because Supabase returns at most 1000 rows per request.
+export async function fetchAllCleaningRecords({ activity } = {}) {
+  const out = [];
+  const PAGE = 1000;
+  for (let from = 0; from < 50000; from += PAGE) {
+    let q = supabase
+      .from('cleaning_records')
+      .select('id, cell_id, activity, cycle, round, remarks, recorded_by, recorded_at')
+      .order('recorded_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (activity) q = q.eq('activity', activity);
+    const { data, error } = await q;
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return out;
+}
+
 export async function fetchProfileNames(ids) {
   const unique = [...new Set((ids || []).filter(Boolean))];
   if (unique.length === 0) return {};

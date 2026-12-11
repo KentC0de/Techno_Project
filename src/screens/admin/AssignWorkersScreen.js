@@ -23,7 +23,7 @@ import { useWorkerGroups } from '../../hooks/useWorkerGroups';
 import { useWorkers } from '../../hooks/useWorkers';
 import { useAction } from '../../hooks/useAction';
 import { useAuth } from '../../context/AuthContext';
-import { fetchScheduleRules } from '../../lib/dataService';
+import { fetchScheduleRules, unassignScheduleRule, setScheduleRuleArchived } from '../../lib/dataService';
 import { supabase } from '../../lib/supabase';
 import { colors, layout } from '../../theme';
 
@@ -89,6 +89,7 @@ export default function AssignWorkersScreen({ navigation }) {
   const [formDesc, setFormDesc] = useState('');
   const [formColor, setFormColor] = useState('#2563A6');
   const [addTaskVisible, setAddTaskVisible] = useState(false);
+  const [showAllRules, setShowAllRules] = useState(false);
   const [formIsActive, setFormIsActive] = useState(true);
 
   // Add Workers Selected IDs (in multi-select)
@@ -158,6 +159,55 @@ export default function AssignWorkersScreen({ navigation }) {
     setFormColor('#2563A6');
     setFormIsActive(true);
     setSelectedAddWorkerIds([]);
+  };
+
+  const refreshRules = () => {
+    queryClient.invalidateQueries({ queryKey: ['schedule_rules'] });
+    queryClient.invalidateQueries({ queryKey: ['schedule_rules_all'] });
+    queryClient.invalidateQueries({ queryKey: ['task_logs'] });
+    queryClient.invalidateQueries({ queryKey: ['daily_report_detail'] });
+  };
+
+  // Unassign: the task stays in the system but no longer belongs to this group
+  const handleUnassignRule = (rule) => {
+    const name = rule.equipment?.name || 'this task';
+    runAction({
+      confirm: {
+        title: 'Unassign Task?',
+        message: `Take "${name}" away from ${activeGroup?.name || 'this group'}? Workers in the group will no longer see it. Recorded logs are kept and you can assign it to a group again later.`,
+        confirmText: 'Unassign',
+        cancelText: 'Cancel',
+        tone: 'danger',
+        icon: 'person-remove-outline',
+      },
+      loading: 'Unassigning task...',
+      action: async () => {
+        await unassignScheduleRule(rule.id);
+        refreshRules();
+      },
+      success: 'Task unassigned',
+    });
+  };
+
+  // Remove: the schedule rule is archived (history stays, restorable from Archive)
+  const handleRemoveRule = (rule) => {
+    const name = rule.equipment?.name || 'this task';
+    runAction({
+      confirm: {
+        title: 'Remove Task?',
+        message: `Remove "${name}" from the schedule? It stops appearing for ${activeGroup?.name || 'the group'} and is moved to Archive, where you can restore it. Past records are kept.`,
+        confirmText: 'Remove task',
+        cancelText: 'Cancel',
+        tone: 'danger',
+        icon: 'trash-outline',
+      },
+      loading: 'Removing task...',
+      action: async () => {
+        await setScheduleRuleArchived(rule.id, true);
+        refreshRules();
+      },
+      success: 'Task removed (archived)',
+    });
   };
 
   // Save Group (Insert or Update)
@@ -826,9 +876,9 @@ export default function AssignWorkersScreen({ navigation }) {
                       </View>
                     ) : (
                       <View style={{ marginTop: 10, gap: 8 }}>
-                        {activeGroupRules.slice(0, 10).map((rule) => (
+                        {(showAllRules ? activeGroupRules : activeGroupRules.slice(0, 10)).map((rule) => (
                           <View key={rule.id} style={styles.ruleItem}>
-                            <View>
+                            <View style={{ flex: 1, paddingRight: 8 }}>
                               <Text style={styles.ruleItemTitle}>
                                 {rule.equipment?.name || 'Equipment'}
                               </Text>
@@ -838,12 +888,34 @@ export default function AssignWorkersScreen({ navigation }) {
                               </Text>
                             </View>
                             <FrequencyBadge freq={rule.frequency} />
+                            <TouchableOpacity
+                              style={styles.ruleActionBtn}
+                              onPress={() => handleUnassignRule(rule)}
+                              activeOpacity={0.7}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Unassign ${rule.equipment?.name || 'task'} from this group`}
+                            >
+                              <Ionicons name="person-remove-outline" size={16} color={colors.primaryDark} />
+                              <Text style={styles.ruleActionText}>Unassign</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.ruleActionBtn, styles.ruleActionDanger]}
+                              onPress={() => handleRemoveRule(rule)}
+                              activeOpacity={0.7}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Remove ${rule.equipment?.name || 'task'}`}
+                            >
+                              <Ionicons name="trash-outline" size={16} color="#B91C1C" />
+                              <Text style={[styles.ruleActionText, { color: '#B91C1C' }]}>Remove</Text>
+                            </TouchableOpacity>
                           </View>
                         ))}
                         {activeGroupRules.length > 10 && (
-                          <Text style={styles.moreRulesText}>
-                            + {activeGroupRules.length - 10} more tasks scheduled
-                          </Text>
+                          <TouchableOpacity onPress={() => setShowAllRules((v) => !v)} accessibilityRole="button">
+                            <Text style={styles.moreRulesText}>
+                              {showAllRules ? 'Show fewer tasks' : `Show all ${activeGroupRules.length} tasks`}
+                            </Text>
+                          </TouchableOpacity>
                         )}
                       </View>
                     )}
@@ -1429,6 +1501,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  ruleActionBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  ruleActionDanger: { borderColor: '#F4B4B4', backgroundColor: '#FEF2F2' },
+  ruleActionText: { fontSize: 12, fontWeight: '700', color: colors.primaryDark },
   ruleItemTitle: {
     fontSize: 13,
     fontWeight: '700',

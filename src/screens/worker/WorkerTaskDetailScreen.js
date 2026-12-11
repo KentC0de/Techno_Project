@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import {
   fetchTaskLogs,
   fetchGroupDailyReports,
   fetchIssues,
+  upsertTaskLog,
 } from '../../lib/dataService';
 import { getTaskState, applyReportStatus } from '../../utils/taskStatus';
 import { formatDate } from '../../utils/schedule';
@@ -19,6 +20,7 @@ import FrequencyBadge from '../../components/FrequencyBadge';
 import IssueStatusChip from '../../components/IssueStatusChip';
 import PhotoStrip from '../../components/PhotoStrip';
 import PanelPicker from '../../components/PanelPicker';
+import PhotoPicker from '../../components/PhotoPicker';
 import { useToast } from '../../components/feedback';
 import { taskActivityFor, fetchTaskPanelRows, fetchProfileNames, saveTaskPanels } from '../../lib/siteMapService';
 import { a11yRole } from '../../utils/a11y';
@@ -70,6 +72,47 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
   );
   const report = reports.find((r) => r.report_date === dueDate) || null;
   const reportLocked = report?.status === 'submitted' || report?.status === 'reviewed';
+
+  // Proof of work: remarks (optional) + photos (at least one before the task can be checked)
+  const isChecked = log?.status === 'draft';
+  const proofLocked = reportLocked || log?.status === 'submitted' || log?.status === 'done';
+  const logPhotoKey = (Array.isArray(log?.photo_paths) ? log.photo_paths : []).join('|');
+  const [proofPhotos, setProofPhotos] = useState([]);
+  const [proofNote, setProofNote] = useState('');
+  const [savingProof, setSavingProof] = useState(false);
+  useEffect(() => {
+    setProofPhotos(Array.isArray(log?.photo_paths) ? log.photo_paths : []);
+    setProofNote(log?.notes || '');
+  }, [log?.id, logPhotoKey, log?.notes]);
+  const proofDirty = proofNote.trim() !== (log?.notes || '').trim() || proofPhotos.join('|') !== logPhotoKey;
+
+  const handleSaveProof = async () => {
+    if (proofPhotos.length === 0) {
+      toast.error('Add at least one photo as proof.');
+      return;
+    }
+    setSavingProof(true);
+    try {
+      const note = proofNote.trim();
+      await upsertTaskLog({
+        rule_id: ruleId,
+        due_date: dueDate,
+        status: 'draft',
+        result: log?.result === 'issue' && note ? 'issue' : 'completed',
+        notes: note || null,
+        photo_paths: proofPhotos,
+        done_by: user?.id || null,
+      });
+      ['task_logs', 'taskLogs', 'daily_report_detail', 'daily_reports'].forEach((k) =>
+        queryClient.invalidateQueries({ queryKey: [k] })
+      );
+      toast.success(isChecked ? 'Proof saved' : 'Marked as done');
+    } catch (err) {
+      toast.error(err?.message || 'Could not save. Try again.');
+    } finally {
+      setSavingProof(false);
+    }
+  };
 
   const state = useMemo(() => {
     const task = { due_date: dueDate, log };
@@ -129,7 +172,7 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
   const savedKey = [...savedPanels].sort().join(',');
   useEffect(() => {
     setPickedPanels(savedPanels);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [savedKey]);
   const panelsDirty = useMemo(() => {
     const a = [...savedPanels].sort().join(',');
@@ -190,7 +233,7 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
         </View>
       ) : (
         <>
-          <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 110 + insets.bottom }]}>
+          <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 190 + insets.bottom }]}>
             <View style={styles.sheet}>
               <View style={styles.titleRow}>
                 <Text style={styles.sheetTitle}>{equipment?.name || 'Equipment'}</Text>
@@ -244,12 +287,54 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
               ) : null}
             </View>
 
-            {log?.notes && log.result !== 'issue' ? (
+            {!proofLocked ? (
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Remarks</Text>
-                <Text style={styles.body}>{log.notes}</Text>
+                <View style={styles.cardTitleRow}>
+                  <Text style={styles.cardTitle}>Proof of work</Text>
+                  <View style={[styles.reqPill, proofPhotos.length > 0 && styles.reqPillOk]}>
+                    <Text style={[styles.reqPillText, proofPhotos.length > 0 && styles.reqPillTextOk]}>
+                      {proofPhotos.length > 0 ? 'Photo added' : 'Photo required'}
+                    </Text>
+                  </View>
+                </View>
+                <PhotoPicker
+                  paths={proofPhotos}
+                  onChange={setProofPhotos}
+                  ruleId={ruleId}
+                  dueDate={dueDate}
+                  max={3}
+                  disabled={savingProof}
+                />
+                <View>
+                  <Text style={styles.proofLabel}>Remarks or observations (optional)</Text>
+                  <TextInput
+                    style={styles.proofInput}
+                    value={proofNote}
+                    onChangeText={setProofNote}
+                    placeholder="What did you find or do?"
+                    placeholderTextColor={colors.textMuted}
+                    multiline
+                    textAlignVertical="top"
+                    editable={!savingProof}
+                  />
+                </View>
               </View>
-            ) : null}
+            ) : (
+              <>
+                {Array.isArray(log?.photo_paths) && log.photo_paths.length > 0 ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Proof of work</Text>
+                    <PhotoStrip paths={log.photo_paths} title={equipment?.name || 'Equipment'} />
+                  </View>
+                ) : null}
+                {log?.notes && log.result !== 'issue' ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Remarks</Text>
+                    <Text style={styles.body}>{log.notes}</Text>
+                  </View>
+                ) : null}
+              </>
+            )}
 
             {issuesLoading || issues.length > 0 ? (
             <View style={styles.card}>
@@ -284,6 +369,31 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
             {reportLocked ? (
               <Text style={styles.lockedText}>This day's report was already submitted, so changes are closed.</Text>
             ) : (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.doneBtn,
+                    (savingProof || proofPhotos.length === 0 || (isChecked && !proofDirty)) && styles.doneBtnOff,
+                  ]}
+                  onPress={handleSaveProof}
+                  disabled={savingProof || proofPhotos.length === 0 || (isChecked && !proofDirty)}
+                  activeOpacity={0.85}
+                  {...a11yRole('button')}
+                >
+                  {savingProof ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <>
+                      <Ionicons name={isChecked ? 'save-outline' : 'checkmark-circle-outline'} size={20} color={colors.white} />
+                      <Text style={styles.doneBtnText}>
+                        {isChecked ? (proofDirty ? 'Save changes' : 'Saved') : 'Mark as done'}
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+                {!isChecked && proofPhotos.length === 0 ? (
+                  <Text style={styles.proofHint}>Add a photo to mark this task done.</Text>
+                ) : null}
               <View style={styles.footerRow}>
                 <TouchableOpacity
                   style={styles.issueBtn}
@@ -310,6 +420,7 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
                   </TouchableOpacity>
                 ) : null}
               </View>
+              </>
             )}
           </View>
         </>
@@ -319,6 +430,34 @@ export default function WorkerTaskDetailScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
+  reqPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: '#FEF3C7' },
+  reqPillOk: { backgroundColor: '#D1FAE5' },
+  reqPillText: { fontSize: 12, fontWeight: '700', color: '#92400E' },
+  reqPillTextOk: { color: '#047857' },
+  proofLabel: { fontSize: 13, fontWeight: '700', color: colors.dark, marginBottom: 6 },
+  proofInput: {
+    minHeight: 84,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 14,
+    color: colors.dark,
+    backgroundColor: '#F8FAFC',
+  },
+  doneBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: '#2563A6',
+    marginBottom: 10,
+  },
+  doneBtnOff: { backgroundColor: colors.textMuted, opacity: 0.55 },
+  doneBtnText: { color: colors.white, fontSize: 16, fontWeight: '800' },
+  proofHint: { fontSize: 12, color: colors.textSecondary, textAlign: 'center', marginTop: -4, marginBottom: 10 },
   sheet: {
     backgroundColor: colors.white,
     borderRadius: 28,

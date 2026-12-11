@@ -52,6 +52,8 @@ import { useWorkers } from '../../hooks/useWorkers';
 import { useAction } from '../../hooks/useAction';
 import { useToast } from '../../components/feedback';
 import { getTaskState, computeTaskCounts, applyReportStatus } from '../../utils/taskStatus';
+import WeeklyProgressCard from '../../components/WeeklyProgressCard';
+import CleaningProgressCard from '../../components/CleaningProgressCard';
 import { a11yRole } from '../../utils/a11y';
 import WorkerHeader from '../../components/WorkerHeader';
 import { colors, layout } from '../../theme';
@@ -97,7 +99,10 @@ const filterChipStyles = StyleSheet.create({
   text: { fontSize: 13, fontWeight: '600', color: '#1C5089', flexShrink: 1 },
 });
 
-export default function TodayScreen({ navigation, route }) {
+// variant 'home' = Home (progress + short task list + View All Tasks)
+// variant 'tasks' = My Tasks (full list, Select, Filter, Review Daily Group Report)
+export default function TodayScreen({ navigation, route, variant = 'home' }) {
+  const isHome = variant !== 'tasks';
   const { user } = useAuth();
   const { width } = useWindowDimensions();
   const queryClient = useQueryClient();
@@ -143,7 +148,7 @@ export default function TodayScreen({ navigation, route }) {
 
   // Load rules with react-query (fetch all group tasks for worker; JS filtering applied)
   const {
-    data: rawRules = [],
+    data: allRulesData = [],
     isLoading: rulesLoading,
     error: rulesError,
     refetch: refetchRules,
@@ -179,6 +184,12 @@ export default function TodayScreen({ navigation, route }) {
   const reportStatusByDate = useMemo(
     () => Object.fromEntries((groupReports || []).map((r) => [r.report_date, r.status])),
     [groupReports]
+  );
+
+  // A worker only sees the tasks assigned to their own group (unassigned tasks stay hidden)
+  const rawRules = useMemo(
+    () => (myGroupId ? (allRulesData || []).filter((r) => r.worker_group_id === myGroupId) : []),
+    [allRulesData, myGroupId]
   );
 
   const loading = rulesLoading || logsLoading;
@@ -427,8 +438,19 @@ export default function TodayScreen({ navigation, route }) {
     }
     const isChecked = task.log?.status === 'draft';
     if (!isChecked) {
+      const hasPhoto = Array.isArray(task.log?.photo_paths) && task.log.photo_paths.length > 0;
+      if (!hasPhoto) {
+        toast.info('Add a photo as proof first. Open the task to upload it.');
+        handleOpenTask(task);
+        return;
+      }
       try {
-        await updateLogMutation.mutateAsync({ task, status: 'completed', note: null });
+        await updateLogMutation.mutateAsync({
+          task,
+          status: 'completed',
+          note: task.log?.notes || null,
+          photos: task.log?.photo_paths || [],
+        });
       } catch (_) {
         // error toast handled in mutation onError
       }
@@ -497,6 +519,28 @@ export default function TodayScreen({ navigation, route }) {
 
   // Week strip calculation
   const weekInfo = getWorkWeek(currentDateStr);
+
+  // Home summary: tasks of THIS week (Mon-Sun) for my group, not affected by any filter
+  const thisWeek = getWorkWeek(formatDate(new Date()));
+  const weekStats = useMemo(() => {
+    const list = applyReportStatus(allTasksUnfiltered, reportStatusByDate).filter(
+      (t) => t.due_date >= thisWeek.start && t.due_date <= thisWeek.end
+    );
+    const c = computeTaskCounts(list);
+    const todayLocal = formatDate(new Date());
+    const daily = [];
+    for (let i = 0; i < 7; i++) {
+      const date = formatDate(addDays(parseDate(thisWeek.start), i));
+      const dc = computeTaskCounts(list.filter((t) => t.due_date === date));
+      daily.push({ date, done: dc.completed + dc.submitted + dc.done, total: dc.total, isToday: date === todayLocal });
+    }
+    return {
+      total: c.total,
+      done: c.completed + c.submitted + c.done,
+      inReview: c.submitted,
+      daily,
+    };
+  }, [allTasksUnfiltered, reportStatusByDate, thisWeek.start, thisWeek.end]);
   const todayStr = formatDate(new Date());
 
   // Overdue tasks: past due and still pending
@@ -727,16 +771,11 @@ export default function TodayScreen({ navigation, route }) {
 
   const doneCount = taskCounts.completed + taskCounts.submitted + taskCounts.done;
   const donePct = taskCounts.total > 0 ? Math.min(100, Math.round((doneCount / taskCounts.total) * 100)) : 0;
-  // Names of tasks still to do on the selected day (shown in the top summary card)
-  const pendingPreview = selectedDateTasks.filter((t) => {
-    const st = getTaskState(t.due_date, t.log, todayStr);
-    return st === 'pending' || st === 'overdue' || st === 'returned';
-  });
   // Calm blue / slate family, so green, amber and red keep meaning done / returned / overdue
   const GROUP_TINTS = ['#EFF6FF', '#F1F5F9', '#E0F2FE', '#EEF2FF'];
   return (
     <View style={styles.screen}>
-      <WorkerHeader title="Today" />
+      <WorkerHeader title={isHome ? 'Home' : 'My Tasks'} />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -744,93 +783,60 @@ export default function TodayScreen({ navigation, route }) {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
         }
       >
-        {/* Your progress: summary card + progress ring */}
-        <View style={styles.progressHead}>
-          <Text style={styles.progressTitle}>Your progress task</Text>
-          {myGroup ? (
-            <View style={styles.progressGroupPill}>
-              <View style={[styles.heroGroupDot, { backgroundColor: myGroup.color || colors.primary }]} />
-              <Text style={styles.progressGroupText} numberOfLines={1}>
-                {myGroup.name}
-                {myGroup.shift_start && myGroup.shift_end
-                  ? ` \u2022 ${myGroup.shift_start.slice(0, 5)}-${myGroup.shift_end.slice(0, 5)}`
-                  : ''}
-              </Text>
+        {isHome ? (
+          loading && !refreshing ? (
+            <LoadingSkeleton message="Loading your progress..." />
+          ) : error ? (
+            <ErrorMessage
+              message={error}
+              onRetry={() => { refetchRules(); refetchLogs(); }}
+            />
+          ) : (
+            <View style={styles.homeRow}>
+              <WeeklyProgressCard
+                daily={weekStats.daily}
+                done={weekStats.done}
+                total={weekStats.total}
+                inReview={weekStats.inReview}
+                rangeLabel={`${formatDisplayDate(thisWeek.start)} - ${formatDisplayDate(thisWeek.end)}`}
+              />
+              <CleaningProgressCard todayStr={todayStr} />
             </View>
-          ) : null}
-        </View>
-        <View style={styles.progressRow}>
-          <View style={[styles.progressCard, styles.progressCardList]}>
-            <View style={styles.progressCardTop}>
-              <Text style={styles.progressCaption}>Tasks today</Text>
-              <Text style={styles.progressCount}>{taskCounts.total}</Text>
-            </View>
-            {pendingPreview.length === 0 ? (
-              <Text style={styles.progressEmpty}>
-                {taskCounts.total === 0 ? 'No tasks for this day.' : 'All tasks are checked.'}
+          )
+        ) : (
+          <View style={styles.taskProgressBlock}>
+            <View style={styles.taskProgressTop}>
+              <Text style={styles.taskProgressTitle}>
+                {taskCounts.total} assigned task{taskCounts.total === 1 ? '' : 's'}
               </Text>
-            ) : (
-              <>
-                {pendingPreview.slice(0, 4).map((t) => (
-                  <Text key={`${t.rule_id}__${t.due_date}`} style={styles.progressItem} numberOfLines={1}>
-                    {'\u2022'} {t.equipment?.name || 'Task'}
-                  </Text>
-                ))}
-                {pendingPreview.length > 4 ? (
-                  <Text style={styles.progressMore}>+{pendingPreview.length - 4} more</Text>
-                ) : null}
-              </>
-            )}
-          </View>
-          <View style={[styles.progressCard, styles.progressCardRing]}>
-            <RingProgress percent={donePct} size={96} thickness={11} color="#047857" track="#D1FAE5" />
-            <Text style={styles.ringTitle}>My Progress Task</Text>
-            <Text style={styles.ringSub}>
-              {doneCount} out of {taskCounts.total} task{taskCounts.total === 1 ? '' : 's'} done
+              <Text style={styles.taskProgressDone}>{doneCount} completed</Text>
+            </View>
+            <View style={styles.taskProgressTrack}>
+              <View style={[styles.taskProgressFill, { width: `${donePct}%` }]} />
+            </View>
+            <Text style={styles.taskProgressSub}>
+              {donePct}% complete{myGroup ? ` \u2022 ${myGroup.name}` : ''}
             </Text>
           </View>
-        </View>
+        )}
 
+        {!isHome ? (
+          <>
         {/* Progress + actions: one aligned row */}
         <View style={styles.progressActionRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.sectionTitle}>List task</Text>
+            <Text style={styles.sectionTitle}>{isHome ? 'List task' : 'All Tasks'}</Text>
           </View>
-          {statusFilteredTasks.length > 0 && (
-            <TouchableOpacity
-              style={[styles.selectModeBtn, selectMode && styles.selectModeBtnOn]}
-              onPress={() => {
-                if (!selectMode) {
-                  const open = {};
-                  allGroupedEntries.forEach(([name]) => {
-                    open[name] = true;
-                  });
-                  setExpandedGroups((prev) => ({ ...prev, ...open }));
-                }
-                setSelectMode((prev) => !prev);
-                setSelectedTaskKeys(new Set());
-              }}
-              activeOpacity={0.8}
-              {...a11yRole('button')}
-            >
-              <Ionicons
-                name={selectMode ? 'close' : 'checkbox-outline'}
-                size={16}
-                color={selectMode ? colors.white : colors.textPrimary}
-              />
-              <Text style={[styles.selectModeBtnText, selectMode && { color: colors.white }]}>
-                {selectMode ? 'Cancel' : 'Select'}
-              </Text>
-            </TouchableOpacity>
-          )}
-          <FilterButton
-            sections={filterSections}
-            value={filterValue}
-            onChange={handleFilterChange}
-            resultCount={statusFilteredTasks.length}
-            showChips={false}
-            compact
-          />
+          {!isHome ? (
+            <FilterButton
+              sections={filterSections}
+              value={filterValue}
+              onChange={handleFilterChange}
+              resultCount={statusFilteredTasks.length}
+              showChips={false}
+              compact
+            />
+          ) : null}
         </View>
 
         {/* This Week (Mon-Sun compact strip) */}
@@ -917,21 +923,7 @@ export default function TodayScreen({ navigation, route }) {
           />
         </View>
 
-        {!myGroup ? (
-          <View style={styles.noGroupBanner}>
-            <Ionicons name="information-circle-outline" size={16} color="#1C5089" />
-            <Text style={styles.noGroupBannerText}>Not in a worker group. Ask your admin.</Text>
-          </View>
-        ) : null}
-
-        {reportStatusByDate[currentDateStr] === 'submitted' || reportStatusByDate[currentDateStr] === 'reviewed' ? (
-          <View style={styles.lockNote}>
-            <Ionicons name="lock-closed-outline" size={14} color={colors.textSecondary} />
-            <Text style={styles.lockNoteText}>The report for this date is already submitted, so its tasks are locked.</Text>
-          </View>
-        ) : null}
-
-        {workerStatusFilter !== 'all' || selection.categoryId ? (
+        {!isHome && (workerStatusFilter !== 'all' || selection.categoryId) ? (
           <View style={styles.activeFilterRow}>
             {workerStatusFilter !== 'all' ? (
               <ActiveFilterChip
@@ -1041,7 +1033,7 @@ export default function TodayScreen({ navigation, route }) {
                   }
                   icon="checkmark-done-circle-outline"
                   actionLabel="Change filter"
-                  onAction={() => navigation.navigate('ChooseWorkTab', { isChangingWork: true })}
+                  onAction={() => navigation.navigate('MyTasksTab')}
                 />
               )
             ) : statusFilteredTasks.length === 0 ? (
@@ -1055,7 +1047,7 @@ export default function TodayScreen({ navigation, route }) {
             ) : (
               <>
                 <View style={styles.listPanel}>
-                {paginatedGroupEntries.map(([groupName, tasksInGroup], groupIdx) => {
+                {(isHome ? paginatedGroupEntries.slice(0, 2) : paginatedGroupEntries).map(([groupName, tasksInGroup], groupIdx) => {
                   const pendingInGroup = tasksInGroup.filter((t) => {
                     const st = getTaskState(t.due_date, t.log, todayStr);
                     return st === 'pending' || st === 'overdue' || st === 'returned';
@@ -1092,32 +1084,6 @@ export default function TodayScreen({ navigation, route }) {
                             {completedInGroup.length}/{tasksInGroup.length}
                           </Text>
                         </View>
-                        {pendingInGroup.length > 0 && (
-                          <TouchableOpacity
-                            style={styles.markAllBtn}
-                            onPress={() => {
-                              runAction({
-                                confirm: {
-                                  title: 'Mark All Completed?',
-                                  message: `Check all ${pendingInGroup.length} pending task${pendingInGroup.length === 1 ? '' : 's'} in "${groupName}" as completed? They are only checked for now. Nothing is submitted until you press Submit in Review Daily Group Report.`,
-                                  confirmText: 'Mark All',
-                                  cancelText: 'Cancel',
-                                  tone: 'default',
-                                  icon: 'checkmark-done-outline',
-                                },
-                                loading: 'Marking tasks...',
-                                action: () => handleBulkMarkCompleted(pendingInGroup),
-                                success: 'Checked as completed. Submit from Review Daily Group Report.',
-                              });
-                            }}
-                            activeOpacity={0.8}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                            {...a11yRole('button')}
-                          >
-                            <Ionicons name="checkmark-done-outline" size={14} color={colors.primary} />
-                            <Text style={styles.markAllBtnText}>Mark all</Text>
-                          </TouchableOpacity>
-                        )}
                       </TouchableOpacity>
 
                       {/* Task cards (collapsible) */}
@@ -1149,7 +1115,7 @@ export default function TodayScreen({ navigation, route }) {
                 })}
 
                 {/* Group-level pagination */}
-                {allGroupedEntries.length > PAGE_SIZE && (
+                {!isHome && allGroupedEntries.length > PAGE_SIZE && (
                   <View style={{ marginTop: 8, marginBottom: 16 }}>
                     <Pagination
                       currentPage={page}
@@ -1164,82 +1130,39 @@ export default function TodayScreen({ navigation, route }) {
             )}
           </>
         )}
-      </ScrollView>
 
-      {/* Select mode bar: select all, then check them as completed (draft only, never submitted) */}
-      {selectMode && (
-        <View style={styles.bulkActionBar}>
-          <View style={styles.bulkTopRow}>
-            <TouchableOpacity
-              onPress={() => {
-                const selectable = statusFilteredTasks.filter((t) => !isTaskLocked(t));
-                const allOn = selectable.length > 0 && selectable.every((t) => selectedTaskKeys.has(`${t.rule_id}__${t.due_date}`));
-                setSelectedTaskKeys(
-                  allOn ? new Set() : new Set(selectable.map((t) => `${t.rule_id}__${t.due_date}`))
-                );
-              }}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              {...a11yRole('button')}
-            >
-              <Text style={styles.bulkSelectAll}>Select all</Text>
-            </TouchableOpacity>
-            <Text style={styles.bulkActionText}>{selectedTaskKeys.size} selected</Text>
-          </View>
-          <Text style={styles.bulkHint}>
-            Selecting only checks tasks as completed. Submit from Review Daily Group Report.
-          </Text>
-          <View style={styles.bulkBtnRow}>
-            <TouchableOpacity
-              style={[styles.bulkMarkBtn, selectedTaskKeys.size === 0 && { opacity: 0.4 }]}
-              disabled={selectedTaskKeys.size === 0}
-              onPress={() => {
-                const tasksToMark = statusFilteredTasks.filter((t) =>
-                  selectedTaskKeys.has(`${t.rule_id}__${t.due_date}`)
-                );
-                runAction({
-                  confirm: {
-                    title: 'Mark Selected Completed?',
-                    message: `Check ${tasksToMark.length} selected task${tasksToMark.length === 1 ? '' : 's'} as completed? They will appear in Review Daily Group Report. Nothing is submitted yet.`,
-                    confirmText: 'Mark Completed',
-                    cancelText: 'Cancel',
-                    tone: 'default',
-                    icon: 'checkmark-done-outline',
-                  },
-                  loading: 'Marking tasks...',
-                  action: async () => {
-                    await handleBulkMarkCompleted(tasksToMark);
-                    setSelectMode(false);
-                    setSelectedTaskKeys(new Set());
-                  },
-                  success: 'Checked as completed. Submit from Review Daily Group Report.',
-                });
-              }}
-              activeOpacity={0.85}
-              {...a11yRole('button')}
-            >
-              <Ionicons name="checkmark-done-outline" size={16} color={colors.white} />
-              <Text style={styles.bulkMarkBtnText}>Mark {selectedTaskKeys.size} completed</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.bulkCancelBtn}
-              onPress={() => {
-                setSelectMode(false);
-                setSelectedTaskKeys(new Set());
-              }}
-              activeOpacity={0.8}
-              {...a11yRole('button')}
-            >
-              <Text style={styles.bulkCancelBtnText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
+        {(
+          <TouchableOpacity
+            style={styles.reportBanner}
+            onPress={() => navigation.navigate('WorkerReviewReport', { reportDate: currentDateStr })}
+            activeOpacity={0.85}
+            {...a11yRole('button')}
+          >
+            <View style={styles.reportBannerIcon}>
+              <Ionicons name="document-text-outline" size={20} color={colors.white} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.reportBannerTitle}>Review Daily Group Report</Text>
+              <Text style={styles.reportBannerSub}>
+                {reportStatusByDate[currentDateStr] === 'submitted' || reportStatusByDate[currentDateStr] === 'reviewed'
+                  ? 'Already submitted'
+                  : 'Draft \u2022 Not yet submitted'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.primaryDark} />
+          </TouchableOpacity>
+        )}
+          </>
+        ) : null}
+      </ScrollView>
 
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  homeStack: { gap: 16 },
+  homeRow: { flexDirection: 'row', alignItems: 'stretch', gap: 12 },
   progressHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 },
   progressTitle: { fontSize: 17, fontWeight: '800', color: colors.dark },
   progressGroupPill: {
@@ -1255,6 +1178,67 @@ const styles = StyleSheet.create({
   },
   progressGroupText: { color: colors.dark, fontSize: 12, fontWeight: '700' },
   progressRow: { flexDirection: 'row', gap: 10, marginBottom: 18 },
+  progressCardWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 22,
+    paddingVertical: 20,
+    marginBottom: 18,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#D1FAE5',
+  },
+  progressWideText: { flexShrink: 1 },
+  progressWideBig: { fontSize: 22, fontWeight: '800', color: colors.dark, marginTop: 2 },
+  taskProgressBlock: {
+    backgroundColor: colors.white,
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 16,
+  },
+  taskProgressTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  taskProgressTitle: { fontSize: 15, fontWeight: '800', color: colors.dark },
+  taskProgressDone: { fontSize: 13, fontWeight: '700', color: '#047857' },
+  taskProgressTrack: { height: 8, borderRadius: 4, backgroundColor: '#E2E8F0', overflow: 'hidden' },
+  taskProgressFill: { height: 8, borderRadius: 4, backgroundColor: '#047857' },
+  taskProgressSub: { fontSize: 12, color: colors.textSecondary, marginTop: 8 },
+  viewAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  viewAllBtnText: { fontSize: 14, fontWeight: '800', color: colors.dark },
+  reportBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#E6EEFD',
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  reportBannerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reportBannerTitle: { fontSize: 14, fontWeight: '800', color: colors.dark },
+  reportBannerSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   progressCard: { borderRadius: 20, padding: 14 },
   progressCardList: { flex: 1.15, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#DBEAFE', minHeight: 170 },
   progressCardRing: { flex: 1, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#D1FAE5', alignItems: 'center', justifyContent: 'center', gap: 6 },

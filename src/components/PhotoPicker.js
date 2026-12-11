@@ -74,7 +74,7 @@ export default function PhotoPicker({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>Photos (optional)</Text>
+      <Text style={styles.label}>Photos</Text>
       <View style={styles.slotsRow}>
         {Array.from({ length: max }).map((_, i) => {
           const uri = urls[i];

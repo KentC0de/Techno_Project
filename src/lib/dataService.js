@@ -597,6 +597,20 @@ export async function setScheduleRuleArchived(id, archived) {
   return data;
 }
 
+// Take a task away from its worker group. The schedule rule and all recorded logs stay,
+// so the task can be assigned to another group later.
+export async function unassignScheduleRule(id) {
+  if (!isConfigured) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase
+    .from('schedule_rules')
+    .update({ worker_group_id: null })
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 export async function updateScheduleRule(id, updates) {
   if (isConfigured) {
     const { data, error } = await supabase

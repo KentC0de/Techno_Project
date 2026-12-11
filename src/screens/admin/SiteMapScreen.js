@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Header from '../../components/Header';
@@ -16,6 +16,7 @@ import {
   fetchSiteMapCells,
   fetchCleaningTargets,
   fetchCleaningRecords,
+  fetchAllCleaningRecords,
   fetchProfileNames,
   fetchCleaningCycles,
   fetchApprovedAreaTasks,
@@ -85,6 +86,7 @@ export default function SiteMapScreen() {
   const [configOpen, setConfigOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   const cellsQ = useQuery({ queryKey: ['site_map_cells'], queryFn: fetchSiteMapCells, staleTime: 10 * 60 * 1000 });
   const targetsQ = useQuery({ queryKey: ['cleaning_targets'], queryFn: fetchCleaningTargets, staleTime: 10 * 60 * 1000 });
@@ -92,6 +94,14 @@ export default function SiteMapScreen() {
   const recordsQ = useQuery({
     queryKey: ['cleaning_records', activity, cycle],
     queryFn: () => fetchCleaningRecords({ activity, cycle }),
+  });
+
+  // Every record of this activity (all cycles and rounds) for the overall progress
+  const allRecordsQ = useQuery({
+    queryKey: ['cleaning_records', 'all', activity],
+    queryFn: () => fetchAllCleaningRecords({ activity }),
+    staleTime: 30 * 1000,
+    retry: false,
   });
 
   const cells = useMemo(() => cellsQ.data || [], [cellsQ.data]);
@@ -171,6 +181,42 @@ export default function SiteMapScreen() {
     done: cells.filter((c) => c.area === a && isCellDone(c)).length,
   }));
   const totalDone = perArea.reduce((sum, a) => sum + a.done, 0);
+
+  // Overall: distinct panels cleaned in any cycle or round (plus panels picked in the approved tasks shown now)
+  const overallDoneIds = useMemo(() => {
+    const ids = new Set((allRecordsQ.data || []).map((r) => r.cell_id));
+    Object.values(approvedByArea).forEach((a) => (a.panelIds || []).forEach((id) => ids.add(id)));
+    return ids;
+  }, [allRecordsQ.data, approvedByArea]);
+  const overallDone = cells.filter((c) => overallDoneIds.has(c.id)).length;
+  const overallTotal = cells.length;
+
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const [allRecords, mod] = await Promise.all([
+        fetchAllCleaningRecords(),
+        import('../../utils/exportSiteMap.web'),
+      ]);
+      const names = await fetchProfileNames(allRecords.map((r) => r.recorded_by));
+      await mod.exportSiteMapToExcel({
+        cells,
+        records: allRecords,
+        targets: targetsQ.data || [],
+        names,
+        extraDone: { [activity]: [...overallDoneIds] },
+        activity,
+        cycle,
+        approvedPanelIds: [...new Set(Object.values(approvedByArea).flatMap((a) => a.panelIds || []))],
+      });
+      toast.success('Excel file downloaded');
+    } catch (err) {
+      toast.error(err?.message || 'Could not export the Site Map.');
+    } finally {
+      setExporting(false);
+    }
+  };
   const selected = selectedId ? cellById[selectedId] : null;
   const selectedRecord = selected ? recordByCell[selected.id] : null;
 
@@ -292,6 +338,22 @@ export default function SiteMapScreen() {
                 <Ionicons name="settings-outline" size={18} color={colors.primary} />
                 <Text style={styles.configBtnText}>Cycle settings</Text>
               </TouchableOpacity>
+
+              {Platform.OS === 'web' ? (
+                <TouchableOpacity
+                  style={[styles.configBtn, exporting && { opacity: 0.6 }]}
+                  onPress={handleExport}
+                  disabled={exporting}
+                  accessibilityLabel="Export Site Map to Excel"
+                >
+                  {exporting ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Ionicons name="download-outline" size={18} color={colors.primary} />
+                  )}
+                  <Text style={styles.configBtnText}>{exporting ? 'Exporting...' : 'Export Excel'}</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
 
             <View style={styles.columns}>
@@ -347,18 +409,14 @@ export default function SiteMapScreen() {
               <View style={styles.sideCol}>
                 <Panel title="Progress" subtitle={target?.confirmed ? 'Quota confirmed' : 'Preliminary quota'}>
                   <View style={styles.panelBody}>
-                    <ProgressRow label={`${activityLabel(activity)} · Round ${activeRound}`} done={totalDone} total={perRound} />
+                    <ProgressRow label={`Overall · ${activityLabel(activity)} (all cycles)`} done={overallDone} total={overallTotal} />
+                    <ProgressRow label={`Cycle ${cycle}${rounds > 1 ? ` · Round ${activeRound}` : ""}`} done={totalDone} total={perRound} />
                     {cycleInfo?.start_date || cycleInfo?.end_date ? (
                       <Text style={styles.areaLine}>Schedule: {cycleInfo.start_date || '?'} to {cycleInfo.end_date || '?'}</Text>
                     ) : null}
                     <Text style={styles.areaLine}>
                       Approved tasks counted from {approvedWindow.start} to {approvedWindow.end}
                     </Text>
-                    {perArea.map((a) => (
-                      <Text key={a.area} style={styles.areaLine}>
-                        {a.area}: {a.done} completed{approvedByArea[a.area] ? ` · ${approvedByArea[a.area].count} approved task${approvedByArea[a.area].count === 1 ? '' : 's'}` : ''}
-                      </Text>
-                    ))}
                   </View>
                 </Panel>
                 <Panel title={selected ? selected.label : 'Location'}>

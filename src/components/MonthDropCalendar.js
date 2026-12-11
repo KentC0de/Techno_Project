@@ -34,7 +34,7 @@ export default function MonthDropCalendar({ expanded, value, onSelect, onClose }
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [expanded]);
 
   const cells = useMemo(() => {

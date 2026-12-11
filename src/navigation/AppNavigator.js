@@ -24,9 +24,9 @@ import DisabledAccountScreen from '../screens/auth/DisabledAccountScreen';
 import MaintenanceScreen from '../screens/auth/MaintenanceScreen';
 
 // Worker screens
-import ChooseWorkScreen from '../screens/worker/ChooseWorkScreen';
 import TodayScreen from '../screens/worker/TodayScreen';
-import WorkerReportScreen from '../screens/worker/WorkerReportScreen';
+import WorkerIssuesScreen from '../screens/worker/WorkerIssuesScreen';
+import WorkerReportsScreen from '../screens/worker/WorkerReportsScreen';
 import WorkerReviewReportScreen from '../screens/worker/WorkerReviewReportScreen';
 import WorkerTaskDetailScreen from '../screens/worker/WorkerTaskDetailScreen';
 import WorkerReportIssueScreen from '../screens/worker/WorkerReportIssueScreen';
@@ -91,8 +91,9 @@ const webLinking = {
         path: 'worker',
         screens: {
           WorkerTodayTab: 'today',
-          ChooseWorkTab: 'my-system',
-          WorkerReportTab: 'report',
+          MyTasksTab: 'my-tasks',
+          WorkerIssuesTab: 'issues',
+          WorkerReportsTab: 'reports',
           ProfileTab: 'profile',
         },
       },
@@ -114,8 +115,9 @@ const mobileLinking = {
         path: 'worker',
         screens: {
           WorkerTodayTab: 'today',
-          ChooseWorkTab: 'my-system',
-          WorkerReportTab: 'report',
+          MyTasksTab: 'my-tasks',
+          WorkerIssuesTab: 'issues',
+          WorkerReportsTab: 'reports',
           ProfileTab: 'profile',
         },
       },
@@ -222,6 +224,14 @@ function AdminTabNavigator() {
 }
 
 // --- WORKER MOBILE BOTTOM TABS ---
+// Same screen, two layouts: Home (progress + short list) and My Tasks (full list, Select, Filter, daily report)
+function HomeTabScreen(props) {
+  return <TodayScreen {...props} variant="home" />;
+}
+function MyTasksTabScreen(props) {
+  return <TodayScreen {...props} variant="tasks" />;
+}
+
 function WorkerTabNavigator() {
   const { user } = useAuth();
   useWorkerGroupsRealtime({ workerUserId: user?.id });
@@ -248,16 +258,16 @@ function WorkerTabNavigator() {
           fontSize: 12,
           fontWeight: '700',
         },
-        tabBarIcon: ({ color, size, focused }) => {
-          let iconName = 'today';
+        tabBarIcon: ({ color, focused }) => {
+          let iconName = 'home';
           if (route.name === 'WorkerTodayTab') {
-            iconName = focused ? 'today' : 'today-outline';
-          } else if (route.name === 'ChooseWorkTab') {
-            iconName = focused ? 'grid' : 'grid-outline';
-          } else if (route.name === 'WorkerReportTab') {
+            iconName = focused ? 'home' : 'home-outline';
+          } else if (route.name === 'MyTasksTab') {
+            iconName = focused ? 'list-circle' : 'list-circle-outline';
+          } else if (route.name === 'WorkerIssuesTab') {
+            iconName = focused ? 'alert-circle' : 'alert-circle-outline';
+          } else if (route.name === 'WorkerReportsTab') {
             iconName = focused ? 'document-text' : 'document-text-outline';
-          } else if (route.name === 'ProfileTab') {
-            iconName = focused ? 'person' : 'person-outline';
           }
           return <Ionicons name={iconName} size={22} color={color} />;
         },
@@ -265,23 +275,32 @@ function WorkerTabNavigator() {
     >
       <Tab.Screen
         name="WorkerTodayTab"
-        component={TodayScreen}
-        options={{ tabBarLabel: 'Today' }}
+        component={HomeTabScreen}
+        options={{ tabBarLabel: 'Home' }}
       />
       <Tab.Screen
-        name="ChooseWorkTab"
-        component={ChooseWorkScreen}
-        options={{ tabBarLabel: 'My System' }}
+        name="MyTasksTab"
+        component={MyTasksTabScreen}
+        options={{ tabBarLabel: 'My Tasks' }}
       />
       <Tab.Screen
-        name="WorkerReportTab"
-        component={WorkerReportScreen}
-        options={{ tabBarLabel: 'Report' }}
+        name="WorkerIssuesTab"
+        component={WorkerIssuesScreen}
+        options={{ tabBarLabel: 'Issues' }}
       />
+      <Tab.Screen
+        name="WorkerReportsTab"
+        component={WorkerReportsScreen}
+        options={{ tabBarLabel: 'Reports' }}
+      />
+      {/* Profile is opened from the avatar beside the bell, so it has no tab button */}
       <Tab.Screen
         name="ProfileTab"
         component={ProfileScreen}
-        options={{ tabBarLabel: 'Profile' }}
+        options={{
+          tabBarButton: () => null,
+          tabBarItemStyle: { display: 'none' },
+        }}
       />
     </Tab.Navigator>
   );

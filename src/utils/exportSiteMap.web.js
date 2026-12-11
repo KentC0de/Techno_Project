@@ -185,7 +185,7 @@ function addMapSheet(wb, { name, activityLabel, cycle, cells, doneAt }) {
   ws.getRow(lg + 1).height = 30;
   const sw1 = ws.getCell(lg, 11); sw1.fill = solid(MAP_GREEN); sw1.border = BOX;
   const sw2 = ws.getCell(lg + 1, 11); sw2.border = BOX;
-  ws.getCell(lg, 12).value = 'Cleaned (date shown when recorded)';
+  ws.getCell(lg, 12).value = 'Cleaned or task approved (date shown when known)';
   ws.getCell(lg + 1, 12).value = 'Not yet cleaned';
   ws.getCell(lg, 12).font = { name: 'Calibri', size: 18 };
   ws.getCell(lg + 1, 12).font = { name: 'Calibri', size: 18 };
@@ -206,10 +206,11 @@ const fmtDate = (v) => (v ? new Date(v).toLocaleString() : '');
 /**
  * cells, records(all activities, all cycles), targets, names {userId: name}
  * extraDone: { [activity]: string[] } panel ids counted through approved tasks (not stored as records)
+ * approvedByActivity: { [activity]: { [cell_id]: 'YYYY-MM-DD' | null } } panels picked in approved tasks, for every sheet
  */
 export async function exportSiteMapToExcel({
   cells = [], records = [], targets = [], names = {}, extraDone = {},
-  activity = null, cycle = 1, approvedPanelIds = [],
+  activity = null, cycle = 1, approvedPanelIds = [], approvedByActivity = null,
 }) {
   const ExcelJS = await getExcelJS();
   const wb = new ExcelJS.Workbook();
@@ -220,7 +221,9 @@ export async function exportSiteMapToExcel({
   const doneSet = {}; // activity -> Set(cell_id) over all cycles and rounds
   const lastBy = {}; // activity|cell -> latest record
   const timesBy = {};
-  ACTIVITIES.forEach((a) => { doneSet[a.value] = new Set(extraDone[a.value] || []); });
+  ACTIVITIES.forEach((a) => {
+    doneSet[a.value] = new Set([...(extraDone[a.value] || []), ...Object.keys((approvedByActivity && approvedByActivity[a.value]) || {})]);
+  });
   records.forEach((r) => {
     if (!doneSet[r.activity]) doneSet[r.activity] = new Set();
     doneSet[r.activity].add(r.cell_id);
@@ -239,8 +242,11 @@ export async function exportSiteMapToExcel({
     mine.filter((r) => r.cycle === cyc).forEach((r) => {
       if (!(r.cell_id in doneAt) || new Date(r.recorded_at) > new Date(doneAt[r.cell_id] || 0)) doneAt[r.cell_id] = r.recorded_at;
     });
-    // panels a worker picked in approved tasks count for the activity on screen only
-    if (a.value === activity) approvedPanelIds.forEach((id) => { if (!(id in doneAt)) doneAt[id] = null; });
+    // panels a worker picked in an approved task turn green too (same panels that are green in the system)
+    const approved = approvedByActivity
+      ? (approvedByActivity[a.value] || {})
+      : (a.value === activity ? Object.fromEntries(approvedPanelIds.map((id) => [id, null])) : {});
+    Object.keys(approved).forEach((id) => { if (!(id in doneAt)) doneAt[id] = approved[id] || null; });
     addMapSheet(wb, { name: `Site Map - ${a.short}`, activityLabel: a.label, cycle: cyc, cells, doneAt });
   });
 
@@ -291,7 +297,7 @@ export async function exportSiteMapToExcel({
     }
   });
   sum.addRow([]);
-  sum.addRow(['Counts come from cleaning records. Panels picked in approved tasks are added only for the activity shown on the Site Map screen when exporting.']).font = { italic: true, color: { argb: 'FF666666' } };
+  sum.addRow(['Counts come from cleaning records plus the panels picked in approved tasks (the same panels that are green in the Site Map).']).font = { italic: true, color: { argb: 'FF666666' } };
   sum.columns = [{ width: 28 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 18 }, { width: 18 }];
 
   // ---------- Panels ----------

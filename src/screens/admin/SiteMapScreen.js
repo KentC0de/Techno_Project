@@ -200,6 +200,37 @@ export default function SiteMapScreen() {
         import('../../utils/exportSiteMap.web'),
       ]);
       const names = await fetchProfileNames(allRecords.map((r) => r.recorded_by));
+
+      // Approved-task panels for EVERY activity sheet, same rule as the screen:
+      // the cycle dates when set, otherwise the current month. { [activity]: { [cell_id]: 'YYYY-MM-DD' } }
+      const pad = (n) => String(n).padStart(2, '0');
+      const now = new Date();
+      const monthWindow = {
+        start: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`,
+        end: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate())}`,
+      };
+      const approvedByActivity = {};
+      await Promise.all(ACTIVITIES.map(async (a) => {
+        let byArea;
+        if (a.value === activity) {
+          byArea = approvedByArea; // already loaded for this screen
+        } else {
+          const cyc = Math.max(1, ...allRecords.filter((r) => r.activity === a.value).map((r) => r.cycle || 1));
+          const info = (cyclesQ.data || []).find((c) => c.activity === a.value && c.cycle_no === cyc);
+          const win = info?.start_date && info?.end_date ? { start: info.start_date, end: info.end_date } : monthWindow;
+          try {
+            byArea = await fetchApprovedAreaTasks({ activity: a.value, ...win });
+          } catch (e) {
+            byArea = {};
+          }
+        }
+        const map = {};
+        Object.values(byArea || {}).forEach((ar) => {
+          (ar.panelIds || []).forEach((id) => { map[id] = (ar.panelDates && ar.panelDates[id]) || null; });
+        });
+        approvedByActivity[a.value] = map;
+      }));
+
       await mod.exportSiteMapToExcel({
         cells,
         records: allRecords,
@@ -209,6 +240,7 @@ export default function SiteMapScreen() {
         activity,
         cycle,
         approvedPanelIds: [...new Set(Object.values(approvedByArea).flatMap((a) => a.panelIds || []))],
+        approvedByActivity,
       });
       toast.success('Excel file downloaded');
     } catch (err) {

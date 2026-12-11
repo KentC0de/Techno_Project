@@ -107,14 +107,13 @@ export default function WorkerIssuesScreen({ navigation }) {
 
         <TouchableOpacity
           style={styles.newBtn}
-          onPress={() => navigation.navigate('MyTasksTab')}
+          onPress={() => navigation.navigate('WorkerReportIssue')}
           activeOpacity={0.85}
           {...a11yRole('button')}
         >
           <Ionicons name="alert-circle-outline" size={20} color={colors.white} />
           <Text style={styles.newBtnText}>Report a new issue</Text>
         </TouchableOpacity>
-        <Text style={styles.newHint}>Open a task in My Tasks, then tap Report Issue.</Text>
 
         {!myGroupId ? (
           <View style={styles.emptyBox}>
@@ -219,7 +218,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   newBtnText: { fontSize: 15, fontWeight: '800', color: colors.white },
-  newHint: { fontSize: 12, color: colors.textMuted, textAlign: 'center', marginTop: -4 },
   card: {
     flexDirection: 'row',
     gap: 12,

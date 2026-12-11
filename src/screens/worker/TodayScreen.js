@@ -543,6 +543,21 @@ export default function TodayScreen({ navigation, route, variant = 'home' }) {
   }, [allTasksUnfiltered, reportStatusByDate, thisWeek.start, thisWeek.end]);
   const todayStr = formatDate(new Date());
 
+  // Home: today's own numbers for the Daily view of the Tasks done card
+  const todayStats = useMemo(() => {
+    const list = applyReportStatus(allTasksUnfiltered, reportStatusByDate).filter((t) => t.due_date === todayStr);
+    const c = computeTaskCounts(list);
+    return {
+      total: c.total,
+      done: c.completed + c.submitted + c.done,
+      approved: c.done,
+      inReview: c.submitted,
+      checked: c.completed,
+      todo: c.total - (c.completed + c.submitted + c.done),
+    };
+  }, [allTasksUnfiltered, reportStatusByDate, todayStr]);
+  const greetName = (user?.full_name || '').trim().split(' ')[0] || (user?.email || '').split('@')[0] || 'Worker';
+
   // Overdue tasks: past due and still pending
   const overdueTasks = allTasks.filter(
     (t) => t.isOverdue && t.due_date < todayStr
@@ -792,13 +807,19 @@ export default function TodayScreen({ navigation, route, variant = 'home' }) {
               onRetry={() => { refetchRules(); refetchLogs(); }}
             />
           ) : (
-            <View style={styles.homeRow}>
+            <View style={styles.homeStack}>
+              <View>
+                <Text style={styles.greetTitle}>Hello, {greetName}</Text>
+                <Text style={styles.greetSub}>Here's your maintenance overview for today.</Text>
+              </View>
               <WeeklyProgressCard
                 daily={weekStats.daily}
                 done={weekStats.done}
                 total={weekStats.total}
                 inReview={weekStats.inReview}
                 rangeLabel={`${formatDisplayDate(thisWeek.start)} - ${formatDisplayDate(thisWeek.end)}`}
+                today={todayStats}
+                todayLabel={formatDisplayDate(todayStr)}
               />
               <CleaningProgressCard todayStr={todayStr} />
             </View>
@@ -1162,6 +1183,8 @@ export default function TodayScreen({ navigation, route, variant = 'home' }) {
 
 const styles = StyleSheet.create({
   homeStack: { gap: 16 },
+  greetTitle: { fontSize: 22, fontWeight: '800', color: colors.dark },
+  greetSub: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   homeRow: { flexDirection: 'row', alignItems: 'stretch', gap: 12 },
   progressHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 },
   progressTitle: { fontSize: 17, fontWeight: '800', color: colors.dark },

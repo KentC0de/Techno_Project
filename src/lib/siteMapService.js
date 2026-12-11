@@ -95,7 +95,7 @@ function matchesActivity(activity, ...names) {
   return words.some((w) => text.includes(w));
 }
 
-// Returns { 'Area 1': { count, last, dates: ['2026-12-08', ...], panelIds, unpicked }, ... } (only areas with an approved task).
+// Returns { 'Area 1': { count, last, dates: ['2026-12-08', ...], panelIds, panelDates: { [cell_id]: 'YYYY-MM-DD' }, unpicked }, ... } (only areas with an approved task).
 export async function fetchApprovedAreaTasks({ activity, start, end }) {
   if (!ACTIVITY_KEYWORDS[activity] || !start || !end) return {};
   const eq = await supabase
@@ -161,13 +161,17 @@ export async function fetchApprovedAreaTasks({ activity, start, end }) {
   logs.forEach((l) => {
     const a = areaByRule[l.rule_id];
     if (!a) return;
-    const cur = out[a] || { count: 0, last: l.due_date, dates: [], panelIds: [], unpicked: 0 };
+    const cur = out[a] || { count: 0, last: l.due_date, dates: [], panelIds: [], panelDates: {}, unpicked: 0 };
     cur.count += 1;
     if (l.due_date > cur.last) cur.last = l.due_date;
     if (!cur.dates.includes(l.due_date)) cur.dates.push(l.due_date);
     const picked = panelsByLog[`${l.rule_id}_${l.due_date}`];
     if (picked && picked.length) {
-      picked.forEach((id) => { if (!cur.panelIds.includes(id)) cur.panelIds.push(id); });
+      picked.forEach((id) => {
+        if (!cur.panelIds.includes(id)) cur.panelIds.push(id);
+        // latest approved task day for this panel (used for the date printed in the Excel export)
+        if (!cur.panelDates[id] || l.due_date > cur.panelDates[id]) cur.panelDates[id] = l.due_date;
+      });
     } else {
       cur.unpicked += 1;
     }
